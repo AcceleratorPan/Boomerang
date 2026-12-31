@@ -177,6 +177,7 @@ function pickup(g,b) {
 function knock(b,vx,vz) {
   b.owner=b.id
   b.guided=false
+  b.returnedViaPortal=false
   b.phase='fall'
   b.fall=FALL
   b.vx=vx
@@ -319,6 +320,7 @@ function fly(g,b,dt) {
     b.x+=b.vx*dt
     b.z+=b.vz*dt
     collide(b,b.radius,g.blocks)
+    if(g.arena.portals.includes(b.tile) && dist2(b,b.tile)>PORTAL_RADIUS**2) b.tile=null
     b.fall-=dt
     if(b.fall<=0) drop(g,b)
     return

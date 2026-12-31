@@ -1602,6 +1602,25 @@ test('A parried recall can re-enter its portal only after leaving the exit',()=>
     assert.equal(blade.tile,frames===7?entry:exit)
   }
 })
+test('A new recall after a clash unlocks the portal only if the blade left its exit',()=>{
+  for(const [x,destination] of [[15.85,0],[16,1]]) {
+    const g=onIsland('portal'),[a,b]=g.players
+    Object.assign(a,{x:20,z:-5.9})
+    Object.assign(b,{x,z:-2.86})
+    const shot=headingTo(a,-5.5,0),counter=headingTo(b,0,-3)
+    for(let i=1;i<=80;i++) g.step(dt,[
+      {x:0,z:0,aim:[Math.cos(shot),Math.sin(shot)],throw:i===1 || i===46},
+      {x:0,z:0,aim:[Math.cos(counter),Math.sin(counter)],throw:i===42}
+    ])
+    const [blade]=g.rings
+    assert.equal(blade.phase,'ground')
+    advance(g,LOCK/dt)
+    a.x=12.7
+    shoot(g,a)
+    advance(g,1)
+    assert.equal(blade.tile,g.arena.portals[destination])
+  }
+})
 test('Spring flowers carry fighters over a hedge and the landing pushes neighbors',()=>{
   const g=new Match({island:1,humans:2,picks:[0,1]})
   const [a,b]=g.players
