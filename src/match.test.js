@@ -419,6 +419,32 @@ test('Blades meeting at a portal exit separate and can be recalled after an earl
   assert.equal(hands(a),1)
   assert.equal(hands(b),0)
 })
+test('Simultaneous drops fill personal hands before a steal in either throw order',()=>{
+  for(const extra of [true,false]) for(const id of [0,1]) {
+    const g=duel(),[entry]=g.arena.portals,a=g.players[id],b=g.players[1-id]
+    Object.assign(a,{x:entry.x-1.53,z:entry.z})
+    Object.assign(b,{x:entry.x+1.53,z:entry.z})
+    if(extra) g.collect(b,'extra')
+    g.step(dt,g.players.map(p=>({x:0,z:0,throw:true,aim:[p===a?1:-1,0]})))
+    const walk=[]
+    walk[b.id]={x:-1,z:0}
+    for(let i=0;i<7;i++) g.step(dt,walk)
+    advance(g,13)
+    assert.deepEqual([hands(a),hands(b)],[0,2])
+    assert.deepEqual(g.rings.map(r=>[r.id,r.phase]),extra?[[a.id,'ground']]:[])
+    if(extra) assert.ok(!canRecall(g,a,g.rings[0]))
+    assert.equal(b.borrowed?.id,extra?undefined:a.id)
+  }
+})
+test('A closer thief beats the original owner to a contested drop',()=>{
+  const g=duel(),[a,b]=g.players
+  clash(g)
+  const [blade]=g.rings
+  Object.assign(a,{x:blade.x-.8,z:blade.z})
+  Object.assign(b,{x:blade.x+.4,z:blade.z})
+  advance(g,1)
+  assert.equal(b.borrowed,blade)
+})
 test('A bot retrieves its own blade, steals the other and gets credit for the finishing throw',()=>{
   const g=duel(),[a,b]=g.players
   clash(g)

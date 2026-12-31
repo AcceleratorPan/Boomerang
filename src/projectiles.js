@@ -158,8 +158,9 @@ function drop(g,b) {
   b.phase=b.borrower?'fast':'ground'
   b.unlock=g.time+LOCK-1e-10
 }
-function pickup(g,b) {
+function pickup(g,b,allowSteal) {
   let closest,best=1.06**2
+  if(!allowSteal && dist2(g.players[b.id],b)>=best) return
   for(const p of g.players) {
     if(!p.alive || p.air>0 || p.frozen>0 || !canTake(p,b)) continue
     const d=dist2(p,b)
@@ -169,6 +170,7 @@ function pickup(g,b) {
   }
   if(!closest) return
   if(closest.id===b.id) return recover(g,b)
+  if(!allowSteal) return
   b.gone=true
   b.until=g.time+LOAN
   closest.borrowed=b
@@ -367,7 +369,7 @@ function resolveContact(g,b,p,guard,parry) {
 }
 function contact(g,b) {
   const home=g.players[b.id]
-  if(b.phase==='ground') return pickup(g,b)
+  if(b.phase==='ground') return pickup(g,b,false)
   if(b.phase==='fall') return
   const catchAge=b.phase==='out'?b.age-b.launchAge:b.age
   if(!b.power.blast && catchAge>.12 && b.owner===b.id && !b.guided && dist2(home,b)<.82**2) return recover(g,b)
@@ -414,6 +416,11 @@ export function moveBlades(g,dt) {
     if(!active(g,b)) {
       if(!b.gone && g.players[b.id].alive) recover(g,b)
       continue
+    }
+    // Recoveries this tick can fill a hand before a steal.
+    if(b.phase==='ground') {
+      pickup(g,b,true)
+      if(b.gone) continue
     }
     if(live<i) g.rings[live]=b
     live++
