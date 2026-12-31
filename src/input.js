@@ -140,11 +140,11 @@ export function input(match,stage,pads) {
       const [lx,lz,rx,rz]=pad.axes
       if(lx*lx+lz*lz>.23**2) {x=lx;z=lz}
       const stick=rx*rx+rz*rz>.25**2?direction(rx,rz):null
-      if(stick) aim=stick
-      if(pad.hold) {
-        hold=true
-        if(stick || x || z || !pointers.size) steer=stick
-      }
+      if(pad.hold) hold=true
+      if(stick) {
+        aim=stick
+        if(hold) steer=stick
+      } else if(pad.hold && (x || z || !pointers.size)) steer=null
     }
     if(!aim) aim=assisted(p,match.actors,x,z)
     if(hold && !steer) steer=direction(x,z)
