@@ -43,6 +43,19 @@ test('Parry reverses ownership and scores for the defender',()=>{
   assert.deepEqual(g.score,[0,1])
   assert.equal(g.rings.length,0)
 })
+test('A swing can parry a blade only after it clears the wall corner',()=>{
+  const g=new Match({island:0,humans:2,picks:[0,1],pool:[]}),[a,b]=g.players
+  Object.assign(a,{x:-14.6,z:-.39})
+  Object.assign(b,{x:-18.79,z:.82})
+  const h=headingTo(a,-3.38,0)
+  g.step(dt,[{x:0,z:0,throw:true,aim:[Math.cos(h),Math.sin(h)]}])
+  advance(g,17)
+  g.step(dt,[undefined,{x:0,z:0,cut:true,aim:[1,0]}])
+  advance(g,3)
+  assert.equal(g.rings[0].owner,a.id)
+  advance(g,2)
+  assert.equal(g.rings[0].owner,b.id)
+})
 test('Same-tick contacts resolve nearest first for regular throws, ice blasts and moon guards',()=>{
   for(const island of [0,10]) for(const blast of [false,true]) for(const reverse of [false,true]) {
     const g=new Match({island,humans:3,picks:[0,1,2],pool:[]}),[a,b,c]=g.players
@@ -1535,6 +1548,19 @@ test('A guided blade must leave the pier bell before it can ring again',()=>{
   for(let i=0;i<12;i++) g.step(dt,[{...steerRight,steer:[-1,0]}])
   for(let i=0;i<30;i++) g.step(dt,[steerRight])
   assert.deepEqual(events,['bell','close','bell'])
+})
+test('A guided blade must leave a doused barrel before it can relight it',()=>{
+  const g=onIsland('surf'),[a,b]=g.players,events=[]
+  Object.assign(a,{x:1,z:3.1})
+  Object.assign(b,{x:3.7,z:7.25})
+  g.collect(a,'mind')
+  g.emit=name=>{if(name==='fuse' || name==='splash') events.push(name)}
+  g.step(dt,[{...steerRight,throw:true}])
+  for(let i=2;i<=60;i++) g.step(dt,[steerRight,{x:0,z:0,aim:[1,0],cut:i===50}])
+  assert.deepEqual(events,['fuse','splash'])
+  for(let i=0;i<12;i++) g.step(dt,[{...steerRight,steer:[-1,0]}])
+  for(let i=0;i<30;i++) g.step(dt,[steerRight])
+  assert.deepEqual(events,['fuse','splash','fuse'])
 })
 test('Every portal pair carries throws and fighters both ways and unlocks only after leaving',()=>{
   for(const island of islands.keys()) for(const i of [0,1]) {

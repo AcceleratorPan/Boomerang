@@ -1,4 +1,4 @@
-import {W,D,R,BELL,GRAVITY,PORTAL_RADIUS,dist,dist2,clamp,collide,inside,clearPath} from './arena.js'
+import {W,D,R,BELL,PEPPER,GRAVITY,PORTAL_RADIUS,dist,dist2,clamp,collide,inside,clearPath} from './arena.js'
 import {strikeOnContact,pads,travel,crossesGrid,blastProps} from './terrain.js'
 import {MIND_RADIUS} from './powers.js'
 
@@ -285,15 +285,19 @@ function flight(g,b,p,dt) {
     if(b.power.drill) {
       if(Math.abs(b.x)>W-r || Math.abs(b.z)>D-r) release(b)
     } else {
-      let hitWall=false,bell
+      let hitWall=false,prop,otherProps
       collide(b,r,g.blocks,block=>{
-        if(block?.type===BELL) bell=block
-        if(!b.guided || block!==b.touchingBell) strikeOnContact(g,block,b.owner)
+        if(b.guided && (block?.type===BELL || block?.type===PEPPER)) {
+          if(prop) (otherProps??=[]).push(block)
+          else prop=block
+        }
+        if(!b.guided || (block!==b.touchingProp && !b.otherProps?.includes(block))) strikeOnContact(g,block,b.owner)
         if(!b.guided || (!hitWall && !b.touchingWall)) bounce(g,b)
         hitWall=true
       })
       if(b.guided || b.touchingWall) b.touchingWall=hitWall
-      if(bell || b.touchingBell) b.touchingBell=bell
+      if(prop || b.touchingProp) b.touchingProp=prop
+      if(otherProps || b.otherProps) b.otherProps=otherProps
     }
     if(control && b.phase==='out' && !inRange(b,p)) {
       // Keep the rebound velocity, but never pull a blade back through a portal.
@@ -382,7 +386,8 @@ function contact(g,b) {
     for(const {p,d2,dx,dz} of contacts) {
       // A nearer hit can eliminate the lender and cancel the borrower's swing.
       const guard=p.guard>0 && d2<hit2
-      const parry=guard || (p.cut>0 && p.armed && dx*p.ax+dz*p.az>-.2 && !p.hitSet.has(b))
+      const parry=guard || (p.cut>0 && p.armed && dx*p.ax+dz*p.az>-.2 &&
+        !p.hitSet.has(b) && clearPath(p,b.x,b.z,g.blocks,.03))
       if(!parry && d2>=hit2) continue
       resolveContact(g,b,p,guard,parry)
       if(parry || b.borrower || !active(g,b)) return
