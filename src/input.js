@@ -82,11 +82,11 @@ export function pollPads(command,humans,inMenu) {
     if(player<humans) {
       const keys=actions[player]
       const action=(a,b)=>(buttons[a]?.pressed || buttons[b]?.pressed) && !last[a] && !last[b]
-      if(hold && !last.hold) {
-        if(!player && !pointers.size && !down.has(keys[4])) mouse=null
-        tapped.add(keys[4])
-      }
-      if(action(2,5)) tapped.add(keys[5])
+      const throwTap=hold && !last.hold, cut=action(2,5)
+      if((throwTap || (cut && !hold && !inMenu)) &&
+        !player && !pointers.size && !down.has(keys[4])) mouse=null
+      if(throwTap) tapped.add(keys[4])
+      if(cut) tapped.add(keys[5])
       if(action(0,4)) tapped.add(keys[6])
     }
     if(newPress(9)) menu=['PadStart',i]
