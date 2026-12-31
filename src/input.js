@@ -140,6 +140,12 @@ function assisted(p,players,face) {
 }
 const THROW=1, CUT=2, DASH=4, HOLD=8, STICK=16, CURSOR=32, GUIDE=64
 export const TAPS=THROW|CUT|DASH
+// Analogue magnitude and cursor drift can wait for the regular draw.
+export function immediateInput(bits,previous) {
+  return !!(bits&TAPS || (bits^previous)&HOLD ||
+    Math.sign(bits<<16>>24)!==Math.sign(previous<<16>>24) ||
+    Math.sign(bits<<8>>24)!==Math.sign(previous<<8>>24))
+}
 
 // Sample devices once per draw. Aim assistance still follows the simulation at 120 Hz.
 export function sample(stage,pads,count) {

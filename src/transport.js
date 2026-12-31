@@ -7,14 +7,31 @@ function path(channel) {
 export class Pair {
   constructor(code,ui) {
     this.ui=ui
+    this.openRelay(code,true)
+  }
+  openRelay(code,retry) {
+    const {ui}=this
     const url=new URL('ws',location.href)
     url.protocol=location.protocol==='https:'?'wss:':'ws:'
     const ws=new WebSocket(url,'spin-1')
     this.relay=path(ws)
-    ws.onopen=()=>ws.send(code||'create')
+    // Only retry the handshake. Replaying a sent room code can evict the pair.
+    const timeout=()=>this.close(1006)
+    this.pending=setTimeout(()=>{
+      if(!retry) return timeout()
+      ws.onopen=ws.onclose=ws.onmessage=null
+      ws.close()
+      this.openRelay(code,false)
+    },retry?4000:8000)
+    ws.onopen=()=>{
+      clearTimeout(this.pending)
+      this.pending=setTimeout(timeout,10000)
+      ws.send(code||'create')
+    }
     ws.onclose=e=>this.close(e.code)
     ws.onmessage=({data})=>{
       if(this.side===undefined) {
+        clearTimeout(this.pending)
         if(data!=='0' && data!=='1') return ui.waiting(data)
         this.side=Number(data)
         this.route=this.relay
@@ -84,7 +101,8 @@ export class Pair {
     p.channel.send(new Uint32Array([0,++p.seq]))
   }
   probe() {
-    this.ping(this.relay)
+    // Once the direct path is healthy, probe the standby relay less often.
+    if(this.route!==this.direct || performance.now()-this.relay.sent>=1900) this.ping(this.relay)
     if(this.direct) this.ping(this.direct)
     this.choose()
   }
@@ -108,6 +126,7 @@ export class Pair {
       if(p.samples.length>6) p.samples.shift()
       p.ms=Math.max(...p.samples)
       this.choose()
+      if(p===this.direct && p.samples.length===1) this.ping(p)
     }
   }
   input(words,reliable,unconfirmedMs) {
@@ -127,6 +146,7 @@ export class Pair {
   close(reason) {
     if(this.closed) return
     this.closed=true
+    clearTimeout(this.pending)
     clearInterval(this.timer)
     this.dropDirect()
     this.relay.channel.onmessage=null

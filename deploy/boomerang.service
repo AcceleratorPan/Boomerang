@@ -5,7 +5,8 @@ After=network.target
 [Service]
 DynamicUser=yes
 WorkingDirectory=/opt/services/boomerang/app
-ExecStart=/usr/local/bin/node --max-old-space-size=64 server.mjs
+Environment=GOMAXPROCS=1
+ExecStart=/opt/services/boomerang/app/boomerang
 Restart=on-failure
 RestartSec=3
 MemoryMax=128M

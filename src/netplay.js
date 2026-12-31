@@ -1,5 +1,5 @@
 import {Grid,Walls} from './arena.js'
-import {TAPS,pack,unpack,intent} from './input.js'
+import {TAPS,pack,unpack,intent,immediateInput} from './input.js'
 
 export const STEP=1/120
 const PREDICT=24, UNACKED=56, SLOTS=64
@@ -48,26 +48,34 @@ export class Rollback {
   get blocked() {
     return this.frame-this.received>=PREDICT || this.frame-this.acked>=UNACKED
   }
-  receive(words) {
+  receive(words,read) {
     const [epoch,last,ack]=words
     const count=(words.length-3)/2
     if(epoch!==this.epoch || !Number.isInteger(count) || count<0 || count>UNACKED ||
       ack>this.frame || last>this.frame+PREDICT || count>last) return
     this.acked=Math.max(this.acked,ack)
     if(last<=this.received || (count && last-count>this.received)) return
+    let edge=0
     for(let n=this.received+1;n<=last;n++) {
-      const cmd=this.peer[n%SLOTS]
+      const cmd=this.peer[n%SLOTS],prev=this.peer[(n-1)%SLOTS]
       if(count) {
         const i=3+2*(n-last+count-1)
         cmd.bits=words[i]&0xffffff
         cmd.point=words[i+1]
+        if(!edge && immediateInput(cmd.bits,prev.bits)) edge=n
       } else {
-        const prev=this.peer[(n-1)%SLOTS]
         cmd.bits=prev.bits&~TAPS
         cmd.point=prev.point
       }
     }
     this.received=last
+    if(!read || !edge || this.truth.winner!==undefined) return
+    // An input can arrive just before its local tick. Use the same bounded
+    // credit as a local press, and settle late inputs without waiting for rAF.
+    if(edge>this.frame) this.press(read,false)
+    if(edge>this.frame) return
+    this.settle()
+    return true
   }
   predict(n) {
     const local=this.local[n%SLOTS],remote=this.peer[Math.min(n,this.received)%SLOTS]
@@ -88,6 +96,7 @@ export class Rollback {
   // The confirmed simulation advances once per tick. Only a wrong prediction
   // needs a copy and replay, so there is no per-tick snapshot or history of worlds.
   settle() {
+    if(this.truth.winner!==undefined) return true
     let dirty=false
     while(this.confirmed<Math.min(this.frame,this.received)) {
       const idx=++this.confirmed%SLOTS,local=this.local[idx],remote=this.peer[idx]
@@ -129,7 +138,7 @@ export class Rollback {
   // A move and a throw often arrive between the same two draws. Charge both
   // ticks to the next draw so rapid input cannot speed up the simulation.
   press(read,action) {
-    if(this.blocked || this.bank<(action?-STEP:0)) return
+    if(this.truth.winner!==undefined || this.blocked || this.bank<(action?-STEP:0)) return
     this.bank-=STEP
     this.advance(pack(read()),true)
   }

@@ -99,6 +99,28 @@ test('A press sends before the next render without gaining simulation time',()=>
   assert.equal(peer.frame,2)
 })
 
+test('Remote movement starts before the next draw, without advancing twice or during pause',()=>{
+  let packet
+  const left=new Rollback(new Match(setup),0,42,p=>{packet=p})
+  const right=new Rollback(new Match(setup),1,42,()=>{})
+  left.press(()=>({...idle,x:1}),false)
+  assert.ok(right.receive(packet,()=>idle))
+  assert.equal(right.confirmed,1)
+  assert.equal(right.truth.players[0].x,left.game.players[0].x)
+  assert.ok(!right.receive(packet,()=>idle))
+  right.step(STEP,()=>idle)
+  assert.equal(right.frame,1)
+  left.step(2*STEP,()=>({...idle,x:.85}))
+  assert.ok(!right.receive(packet,()=>idle))
+  assert.equal(right.received,2)
+  left.step(STEP,()=>idle)
+  right.receive(packet)
+  assert.equal(right.received,3)
+  assert.equal(right.confirmed,1)
+  right.step(2*STEP,()=>idle)
+  assert.equal(right.confirmed,3)
+})
+
 test('Seven rounds wait for the final reliable input and ignore late packets from the previous map',()=>{
   const games=[new Match(setup),new Match(setup)]
   const wire=[]
@@ -114,10 +136,12 @@ test('Seven rounds wait for the final reliable input and ignore late packets fro
       links[0].receive(wire[1].packet)
       assert.equal(links[0].received,0)
     }
-    for(const p of links) assert.equal(p.step(4*STEP,()=>idle),false)
-    links[0].receive(wire[1].packet)
+    for(const p of links) assert.equal(p.step(4*STEP,()=>({...idle,x:1})),false)
+    assert.ok(links[0].receive(wire[1].packet,()=>idle))
+    const finalPacket=wire[0].packet
     assert.equal(links[0].step(STEP,()=>idle),true)
     assert.ok(wire[0].final)
+    assert.equal(wire[0].packet,finalPacket)
     links[1].receive(wire[0].packet)
     assert.equal(links[1].step(STEP,()=>idle),true)
     assert.ok(wire[1].final)

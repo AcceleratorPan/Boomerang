@@ -19,7 +19,7 @@ const botCounts={1:islands.map(()=>1),2:islands.map(()=>0)}
 const levels=['轻松','标准','高手']
 let screen='home', phase='', game, menu, muted=false, countdown=0, endTime=0
 let last=0, clock=0, bank=0, banner='', roundLabel
-let pair,sync,series=0,latestPads=[],drawnAt=0
+let pair,sync,series=0,latestPads=[],drawnAt=0,earlyFrame=false,pendingDraw=0
 music.volume=.31
 function listen() {
   const enabled=!muted && !document.hidden
@@ -255,7 +255,7 @@ function connect(code) {
       if($('connection').textContent!==text) $('connection').textContent=text
     },
     control:roomCommand,
-    input:packet=>sync?.receive(packet),
+    input:receiveInput,
     ended(reason) {
       const finished=menu==='results'
       if(finished) {
@@ -501,6 +501,7 @@ function reset() {
   countdown=game.round===1?2.72:2.11
   bank=0
   drawnAt=0
+  pendingDraw=0
   clearTaps()
   how.hidden=false
   if(pair) showBanner('sync','等待好友加载…')
@@ -657,6 +658,17 @@ function command(key,pad=0) {
   } else if(key==='Escape'||key==='KeyP'||key==='PadStart') pause()
 }
 const readLocal=()=>sample(stage,latestPads,1)[0]
+function receiveInput(packet) {
+  const active=phase==='fight' && !menu && !document.hidden
+  if(!sync?.receive(packet,active?readLocal:null)) return
+  drawnAt=-1
+  // Submit a discrete correction ahead of the next refresh. Coalesce bursts
+  // and charge this time to the same clock as the regular frame.
+  const now=performance.now()
+  if(earlyFrame || now-last<1) return
+  earlyFrame=true
+  play(elapsed(now),latestPads)
+}
 controls($('stage'),command,modal,action=>{
   if(sync && phase==='fight' && !menu && !document.hidden) sync.press(readLocal,action)
 })
@@ -714,6 +726,10 @@ function play(dt,pads) {
       if(game.winner>=0) $('badge'+game.winner).querySelector('.stars b').textContent=game.score[game.winner]
       showBanner('')
     } else if(stepped) showControls()
+    else if(earlyFrame) {
+      pendingDraw=sim
+      return
+    }
   } else if(phase==='finish') {
     const winner=game.winner,final=game.round===ROUNDS
     endTime+=dt
@@ -731,12 +747,18 @@ function play(dt,pads) {
       }
     }
   }
+  sim+=pendingDraw
+  pendingDraw=0
   clock+=sim
   stage.battle(game,clock,sim)
 }
-function frame(now) {
+function elapsed(now) {
   const dt=Math.max(0,Math.min((now-last)/1000,.084))
-  last=now
+  last=Math.max(now,last)
+  return dt
+}
+function frame(now) {
+  const dt=elapsed(now)
   const pads=!document.hidden && pollPads(command,pair?1:config.humans,menu)
   if(pads && !menu) {
     latestPads=pads
@@ -746,6 +768,7 @@ function frame(now) {
       stage.menu(clock,screen==='select')
     }
   }
+  earlyFrame=false
   requestAnimationFrame(frame)
 }
 requestAnimationFrame(frame)
