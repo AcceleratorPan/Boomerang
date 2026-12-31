@@ -51,7 +51,7 @@ function projectile(parent) {
   const trail=mesh(parent,geo,material)
   trail.frustumCulled=false
   const path=Array.from({length:16},()=>({t:-9}))
-  let n=0,first=0,key
+  let n=0,first=0,key,crossed
   function draw(b,t,color,geometry,time) {
     if(!b) {
       body.visible=trail.visible=false
@@ -87,7 +87,7 @@ function projectile(parent) {
     const speed=ground || b.phase==='fuse'?0:Math.hypot(vx,vz)
     trail.visible=speed>.19
     if(!trail.visible) {key=null;return}
-    if(key!==b || b.crossed) {key=b;n=0;b.crossed=false}
+    if(key!==b.trail || crossed!==b.crossed) {key=b.trail;n=0;crossed=b.crossed}
     material.color.set(b.power.fire?'#ff8014':b.power.ice?'#81f4ff':b.power.drill?'#fff0a7':b.guided?'#b281ff':b.boost?'#49fffc':color)
     first=(first+path.length-1)%path.length
     const head=path[first]
@@ -310,7 +310,6 @@ export class Fight {
       for(const h of f.halves) h.bit.visible=false
     }
     for(const mask of this.disguises) mask.visible=false
-    for(const fake of this.fakes) if(fake) fake.body.visible=false
   }
   event(name,p,data) {
     const fx=this.fx
@@ -383,6 +382,10 @@ export class Fight {
       this.item.rotation.set(-.96,.156*Math.sin(t*2.3),.076*Math.cos(t*1.87))
       this.halo.material.color.set(powers[drop.type].color)
       this.halo.scale.setScalar(.8+.098*Math.sin(t*2.6))
+    }
+    if(this.actors!==match.actors) {
+      this.actors=match.actors
+      for(const fake of this.fakes) if(fake) fake.body.visible=false
     }
     for(const p of match.actors) {
       const f=p.fake?(this.fakes[p.kind]??=fighter(this.root,p.kind)):this.food[p.kind]

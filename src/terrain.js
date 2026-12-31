@@ -216,7 +216,7 @@ export function pads(g,p,blade=false) {
     p.tile=exit
     if(p.guiding) p.portalTime=g.time
     if(blade) {
-      p.crossed=true
+      p.crossed=(p.crossed||0)+1
       if(returning) p.returnedViaPortal=true
       else p.flight=0
     } else if(kind==='portal' && p.type!==PEPPER) p.dashCD=0

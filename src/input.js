@@ -11,7 +11,8 @@ export function clearInput() {
   pointers.clear()
   clearTaps()
 }
-export function controls(canvas,command,modal) {
+export function controls(canvas,command,modal,changed) {
+  const movement=code=>code==='KeyA' || code==='KeyD' || code==='KeyW' || code==='KeyS'
   addEventListener('keydown',e=>{
     if(e.metaKey || e.ctrlKey || e.altKey || e.key==='Tab') return
     const activate=e.code==='Enter' || e.code==='NumpadEnter' || e.code==='Space'
@@ -25,8 +26,12 @@ export function controls(canvas,command,modal) {
     down.add(e.code)
     tapped.add(e.code)
     command(e.code)
+    if(movement(e.code)) changed(false)
+    else if(e.code==='Space' || actions[0].includes(e.code)) changed(true)
   })
-  addEventListener('keyup',e=>down.delete(e.code))
+  addEventListener('keyup',e=>{
+    if(down.delete(e.code) && (movement(e.code) || e.code==='KeyJ')) changed(false)
+  })
   const secondaryTouch=e=>e.pointerType==='touch' && !e.isPrimary
   const pointerKey=e=>e.pointerType==='mouse'?'mouse':e.pointerId
   const point=(e,id,hold=false)=>{
@@ -37,14 +42,19 @@ export function controls(canvas,command,modal) {
   }
   const release=id=>{
     const aiming=pointers.get(id)===mouse
-    if(pointers.delete(id) && aiming && pointers.size) mouse=pointers.values().next().value
+    if(!pointers.delete(id)) return
+    if(aiming && pointers.size) mouse=pointers.values().next().value
+    changed(false)
   }
   canvas.addEventListener('pointermove',e=>{
     if(!secondaryTouch(e)) point(e,pointerKey(e))
   })
   const press=(e,id)=>{
     point(e,id,e.button===0)
-    if(e.button===0 || e.button===2) tapped.add(e.button===0?'KeyJ':'KeyK')
+    if(e.button===0 || e.button===2) {
+      tapped.add(e.button===0?'KeyJ':'KeyK')
+      changed(true)
+    }
   }
   // Mouse events report each button separately even while another button is held.
   canvas.addEventListener('mousedown',e=>{
@@ -128,42 +138,73 @@ function assisted(p,players,face) {
   }
   return target?aimAt(p,target.x-p.x,target.z-p.z):face
 }
-export function input(match,stage,pads) {
+const THROW=1, CUT=2, DASH=4, HOLD=8, STICK=16, CURSOR=32, GUIDE=64
+export const TAPS=THROW|CUT|DASH
+
+// Sample devices once per draw. Aim assistance still follows the simulation at 120 Hz.
+export function sample(stage,pads,count) {
   const result=[]
-  for(let i=0;i<match.humans;i++) {
-    const p=match.players[i]
-    if(!p.alive) continue
+  for(let i=0;i<count;i++) {
     const [left,right,up,bottom,attack,cut,dash]=actions[i]
     const pad=pads[i]
     const keyHold=down.has(attack)
     const hold=keyHold || (!i && pointers.size>0) || !!pad?.hold
+    let flags=(tapped.has(attack)?THROW:0)|(tapped.has(cut)?CUT:0)|
+      (tapped.has(dash)||(!i && tapped.has('Space'))?DASH:0)|(hold?HOLD:0)
     let x=+down.has(right)-down.has(left), z=+down.has(bottom)-down.has(up)
-    let aim=null, steer=null
     const cursor=!i && (mouse || (hold && !x && !z &&
       (pointers.size?pointers.get('mouse') || pointers.values().next().value:hover)))
-    let movingStick=false
+    let movingStick=false,target=null
     if(pad) {
       const [lx,lz,rx,rz]=pad.axes
       movingStick=lx*lx+lz*lz>.23**2
       if(rx*rx+rz*rz>.25**2) {
-        aim=direction(rx,rz)
-        if(hold) steer=aim
+        target=[rx,rz]
+        flags|=STICK
       }
       if(movingStick) {x=lx;z=lz}
     }
-    if(cursor && !aim) {
-      const [mx,mz]=stage.target(cursor)
-      aim=aimAt(p,mx-p.x,mz-p.z)
-      if(hold && !movingStick && (pointers.size || (!x && !z && (keyHold || cursor===hover)))) {
-        const blade=mindBlade(match,p) || match.rings.find(b=>b.phase==='out' && b.owner===p.id && (b.id===p.id || b.borrower===p))
-        if(blade) steer=direction(mx-blade.x,mz-blade.z)
-      }
+    if(cursor && !target) {
+      target=stage.target(cursor)
+      flags|=CURSOR
+      if(hold && !movingStick && (pointers.size || (!x && !z && (keyHold || cursor===hover)))) flags|=GUIDE
     }
-    if(hold && !steer) steer=direction(x,z)
-    if(!aim) aim=assisted(p,match.actors,hold?steer:direction(x,z))
-    result[i]={x,z,aim,steer,hold,
-      throw:tapped.has(attack),cut:tapped.has(cut),dash:tapped.has(dash)||(!i && tapped.has('Space'))}
+    result.push({x,z,flags,target})
   }
   clearTaps()
   return result
+}
+
+export function intent(match,i,{x,z,flags,target}) {
+  const p=match.players[i]
+  if(!p.alive) return
+  const hold=!!(flags&HOLD)
+  let aim=null,steer=null
+  if(flags&STICK) {
+    aim=direction(...target)
+    if(hold) steer=aim
+  } else if(flags&CURSOR) {
+    const [mx,mz]=target
+    aim=aimAt(p,mx-p.x,mz-p.z)
+    if(hold && flags&GUIDE) {
+      const blade=mindBlade(match,p) || match.rings.find(b=>b.phase==='out' && b.owner===p.id && (b.id===p.id || b.borrower===p))
+      if(blade) steer=direction(mx-blade.x,mz-blade.z)
+    }
+  }
+  if(hold && !steer) steer=direction(x,z)
+  if(!aim) aim=assisted(p,match.actors,hold?steer:direction(x,z))
+  return {x,z,aim,steer,hold,throw:!!(flags&THROW),cut:!!(flags&CUT),dash:!!(flags&DASH)}
+}
+
+// Two words per player tick. A cursor is a world point, a stick is a direction.
+export function pack({x,z,flags,target}) {
+  const scale=flags&STICK?32767:256
+  const axis=n=>Math.max(-32767,Math.min(32767,Math.round(n*scale)))&65535
+  return [flags | (Math.round(x*127)&255)<<8 | (Math.round(z*127)&255)<<16,
+    target?(axis(target[0]) | axis(target[1])<<16)>>>0:0]
+}
+export function unpack(bits,point) {
+  const flags=bits&127,scale=flags&STICK?32767:256
+  return {flags,x:(bits<<16>>24)/127,z:(bits<<8>>24)/127,
+    target:flags&(CURSOR|STICK)?[(point<<16>>16)/scale,(point>>16)/scale]:null}
 }

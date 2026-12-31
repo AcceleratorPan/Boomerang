@@ -14,6 +14,7 @@
 <svg aria-hidden="true" style="display:none" xmlns="http://www.w3.org/2000/svg">
 <defs>
   <symbol id="i-play" viewBox="0 0 24 24"><path fill="currentColor" stroke="currentColor" stroke-width="3.4" stroke-linejoin="round" d="M6 4v16l14-8z"/></symbol>
+  <symbol id="i-net" viewBox="0 0 24 24"><circle cx="12" cy="12" r="10"/><ellipse cx="12" cy="12" rx="4.4" ry="10"/><path d="M2 12h20"/></symbol>
   <symbol id="i-duo" viewBox="0 0 32 24"><g fill="currentColor"><circle cx="10.5" cy="6.9" r="5.4"/><circle cx="23.2" cy="8.1" r="4.3"/><path d="M1 20q0-6.9 9.5-6.9T20 20q0 2-2 2H3q-2 0-2-2M19 14q2.3-1 4.2-1 7.8 0 7.8 6 0 2-2 2h-6.8q.3-4-3.2-7"/></g></symbol>
   <symbol id="i-audio" viewBox="0 0 24 24"><path d="M3 9h3l5-4v14l-5-4H3z" fill="currentColor"/><path d="M15 9a4.2 4.2 0 0 1 0 6m3.5-9.5a9 9 0 0 1 0 13"/></symbol>
   <symbol id="i-muted" viewBox="0 0 24 24"><path d="M3 9h3l5-4v14l-5-4H3z" fill="currentColor"/><path d="m16 9 6 6m0-6-6 6"/></symbol>
@@ -36,11 +37,13 @@
     <button class="round" id="full" aria-label="全屏" title="全屏"><svg><use href="#i-full"/></svg></button>
     <button class="round" id="pause" aria-label="暂停" title="暂停（Esc）" hidden><svg><use href="#i-pause"/></svg></button>
   </nav>
+  <div id="connection" title="两台设备之间的往返延迟" hidden></div>
   <section id="home">
     <h1><img src="assets/title.svg" alt="旋镖小岛"></h1>
     <div class="home-actions">
       <button class="action primary" id="solo"><svg><use href="#i-play"/></svg>单人对战</button>
       <button class="action" id="duo"><svg><use href="#i-duo"/></svg>双人同屏</button>
+      <button class="action" id="online" hidden><svg><use href="#i-net"/></svg>双人联机</button>
     </div>
   </section>
   <section id="select" hidden>

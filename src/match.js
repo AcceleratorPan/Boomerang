@@ -2,6 +2,7 @@ import {W,D,R,PORTAL_RADIUS,Grid,Walls,BELL,SLAB,dist,dist2,clamp,inside,landing
 import {pads,travel,land,cutProps,stepProps,douse,ventPhase,BLAST,crossesGrid,slabOpen} from './terrain.js'
 import {blastRadius,headingTo,hands,cancelEmptySwing,shoot,teleport,moveBlades,firstBlade,mindBlade,canTeleport,warpHits,canTake,locked,checkLoan,flying} from './projectiles.js'
 import {types} from './powers.js'
+import {random} from './random.js'
 
 export const ROUNDS=7, HEALTH=3, LIMIT=60, CUT=.24, MAX_PLAYERS=4
 const WORLD=Math.hypot(W,D)
@@ -16,9 +17,9 @@ function actor(entry,x,z) {
     burned:0,cold:0,frozen:0,reverse:0,idle:0,hidden:false,guiding:false,usedDecoy:false,hitSet:new Set(),
     think:0,fire:0,side:entry.id%2?-1:1,walk:empty}
 }
-function shuffle(items) {
+function shuffle(state,items) {
   for(let i=items.length-1;i>0;i--) {
-    const j=Math.floor(Math.random()*(i+1))
+    const j=Math.floor(random(state)*(i+1))
     ;[items[i],items[j]]=[items[j],items[i]]
   }
   return items
@@ -33,15 +34,16 @@ export const snacks = [
 ]
 
 export class Match {
-  constructor({humans=1,picks=[0,1,2,3],difficulty=0,island=-1,pool=types,
+  constructor({humans=1,picks=[0,1,2,3],difficulty=0,island=-1,pool=types,seed,
     bots=islands.map(()=>picks.length-humans)}={},emit=()=>{}) {
+    this.seed=seed
     this.humans=humans
     this.counts=bots.map(n=>clamp(humans+n,2,MAX_PLAYERS))
     const count=island<0?Math.max(...this.counts):this.counts[island]
     const available=snacks.map((_,i)=>i).filter(i=>!picks.includes(i))
     this.roster=picks.concat(available).slice(0,count).map((kind,id)=>({kind,id,power:{}}))
     this.difficulty=difficulty
-    this.maps=island<0?shuffle([...islands.keys()]).slice(0,ROUNDS):Array(ROUNDS).fill(island)
+    this.maps=island<0?shuffle(this,[...islands.keys()]).slice(0,ROUNDS):Array(ROUNDS).fill(island)
     this.participants=0
     this.pool=pool
     this.bag=[]
@@ -75,13 +77,14 @@ export class Match {
     this.time=0
     this.winner=undefined
     this.rings=[]
+    this.trailId=0
     this.moveEffects=[]
     this.splashes=[]
     this.fireContacts=[]
     this.recentClashes=[]
     const count=this.counts[this.map], spawns=count===3?triangle:corners
     // Each map can have a different bot count, so rotate starts separately by player count.
-    const offset=count>2?(this.nextStart[count]??Math.floor(Math.random()*count)):0
+    const offset=count>2?(this.nextStart[count]??Math.floor(random(this)*count)):0
     if(count>2) this.nextStart[count]=(offset+1)%count
     this.participants=Math.max(count,this.participants)
     // Rotate update order with the starts. Controls and scoring still use player IDs.
@@ -91,8 +94,8 @@ export class Match {
       const p=actor(entry,...spawns[slot])
       this.actors[slot]=p
       if(p.id>=this.humans) {
-        p.think=.7+Math.random()*.45
-        p.fire=3.7-this.difficulty*.6+Math.random()*.8
+        p.think=.7+random(this)*.45
+        p.fire=3.7-this.difficulty*.6+random(this)*.8
       }
       return p
     })
@@ -105,7 +108,7 @@ export class Match {
     this.site=0
   }
   spawn() {
-    if(!this.bag.length) this.bag=shuffle(this.pool.slice())
+    if(!this.bag.length) this.bag=shuffle(this,this.pool.slice())
     const index=this.site===0?this.bag.findLastIndex(t=>t!=='reverse' && t!=='zone'):-1
     const [type]=this.bag.splice(index,1)
     const [x,z]=dropSites[this.site++%dropSites.length]
@@ -368,12 +371,12 @@ export class Match {
   }
   bot(p) {
     const level=this.difficulty
-    p.think=.32-.085*level+Math.random()*.076
+    p.think=.32-.085*level+random(this)*.076
     if(p.frozen>0) return {x:0,z:0,dash:true}
     if(p.windup) {
       const action=p.windup
       p.windup=null
-      p.fire=2.4-.54*level+Math.random()*.94
+      p.fire=2.4-.54*level+random(this)*.94
       return {x:0,z:0,[action]:true}
     }
     const count=hands(p)
@@ -397,7 +400,7 @@ export class Match {
         ties=1
       } else if(cost===best) {
         ties++
-        if(Math.random()<1/ties) target=q
+        if(random(this)<1/ties) target=q
       }
     }
     if(target && this.arena.kind==='dock' && !this.gatesUntil && p.x*target.x<0 &&
@@ -408,8 +411,8 @@ export class Match {
     const q=target||this.zone, d=dist(p,q)
     const lead=d/18*(.1+.27*level)
     const dx=q.x-p.x+(q.vx||0)*lead,dz=q.z-p.z+(q.vz||0)*lead
-    if(Math.random()<.085) p.side*=-1
-    const face=headingTo(p,dx,dz)+(q.type===BELL?0:(.28-.087*level)*(Math.random()*2-1))
+    if(random(this)<.085) p.side*=-1
+    const face=headingTo(p,dx,dz)+(q.type===BELL?0:(.28-.087*level)*(random(this)*2-1))
     const input={aim:[Math.cos(face),Math.sin(face)]}
     let goal=q
     if(!p.fake) {
@@ -425,7 +428,7 @@ export class Match {
         goal=this.pearls.reduce((a,b)=>dist2(p,a)<dist2(p,b)?a:b)
       }
     }
-    if(p.power.hide && !p.hidden && d>5 && d<7 && Math.random()<.051) p.wait=this.time+1.47
+    if(p.power.hide && !p.hidden && d>5 && d<7 && random(this)<.051) p.wait=this.time+1.47
     if(p.burned>0) {
       const [x,z]=pools[p.x>0?1:0]
       goal={x,z}
@@ -443,9 +446,9 @@ export class Match {
     let angle
     for(const b of this.rings) {
       if(!flying(this,b) || b.owner===p.id || dist2(p,b)>3.5**2 || (p.x-b.x)*b.vx+(p.z-b.z)*b.vz<=0) continue
-      if(Math.random()<.12+level*.17) {
+      if(random(this)<.12+level*.17) {
         const a=Math.atan2(b.z-p.z,b.x-p.x)
-        if(!p.fake && count && p.cutCD<=0 && Math.random()<.35+level*.19) {
+        if(!p.fake && count && p.cutCD<=0 && random(this)<.35+level*.19) {
           input.cut=true
           input.aim=[Math.cos(a),Math.sin(a)]
         } else {

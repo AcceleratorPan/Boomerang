@@ -4,7 +4,9 @@ import {islands} from './arena.js'
 import {height as jumpHeight,gridOn} from './terrain.js'
 import {powers,types} from './powers.js'
 import {hands,firstBlade,mindBlade,canTeleport,canRecall,loanLeft,locked,LOCK,LOAN} from './projectiles.js'
-import {controls,clearInput,clearTaps,input,pollPads} from './input.js'
+import {controls,clearInput,clearTaps,sample,intent,TAPS,pollPads} from './input.js'
+import {Rollback,STEP} from './netplay.js'
+import {Pair} from './transport.js'
 import {enableCues,cue} from './cues.js'
 
 const $=id=>document.getElementById(id)
@@ -17,7 +19,7 @@ const botCounts={1:islands.map(()=>1),2:islands.map(()=>0)}
 const levels=['轻松','标准','高手']
 let screen='home', phase='', game, menu, muted=false, countdown=0, endTime=0
 let last=0, clock=0, bank=0, banner='', roundLabel
-const step=1/120
+let pair,sync,series=0,latestPads=[],drawnAt=0
 music.volume=.31
 function listen() {
   const enabled=!muted && !document.hidden
@@ -73,6 +75,9 @@ function switchScreen(next) {
   listen()
 }
 function home() {
+  pair?.close()
+  pair=sync=null
+  $('connection').hidden=true
   game=null
   switchScreen('home')
 }
@@ -85,7 +90,14 @@ function choose(i,delta) {
   const item=$('selector'+i)
   item.querySelector('.choice').textContent=snacks[k].name
   item.style.setProperty('--color',snacks[k].color)
-  if(delta) stage.lineup(config)
+  if(delta) {
+    stage.lineup(config)
+    sendSettings()
+  }
+}
+function pick(i,delta) {
+  if(pair?.side===1) pair.send('pick',delta)
+  else choose(i,delta)
 }
 function select(n) {
   config.humans=n
@@ -103,10 +115,19 @@ function select(n) {
       '</button><button class="next round" aria-label="'+tag+' 下一个">'+icon('next')+
       '</button><div class="choice"></div><div class="keys">'+(i?'← → 切换角色':'A D 切换角色')+'</div>'
     $('selectors').append(item)
-    item.querySelector('.prev').onclick=()=>choose(i,-1)
-    item.querySelector('.next').onclick=()=>choose(i,1)
+    if(pair && i!==pair.side) {
+      for(const button of item.querySelectorAll('button')) button.hidden=true
+      item.querySelector('.keys').textContent='好友选择'
+    } else {
+      if(pair) item.querySelector('.keys').textContent='你 · A D 切换角色'
+      item.querySelector('.prev').onclick=()=>pick(i,-1)
+      item.querySelector('.next').onclick=()=>pick(i,1)
+    }
     choose(i,0)
   }
+  const guest=pair?.side===1
+  for(const button of document.querySelectorAll('.match-settings button')) button.disabled=guest
+  $('launch').lastChild.textContent=guest?'等房主开始':'开始对战'
   stage.lineup(config)
   settings()
 }
@@ -122,6 +143,7 @@ function settings() {
   $('level').querySelector('b').textContent=levels[config.difficulty]
   const n=config.pool.length
   $('items').querySelector('b').textContent=n===types.length?'全部':n?n+' 种':'关闭'
+  sendSettings()
 }
 $('solo').onclick=()=>select(1)
 $('duo').onclick=()=>select(2)
@@ -185,6 +207,112 @@ $('bots').onclick=()=>{
     }
   }
   $('done').onclick=closeMenu
+}
+
+$('online').hidden=location.protocol==='file:'
+$('online').onclick=()=>online()
+function online(message='',code='') {
+  openMenu('online','双人联机',
+    '<p class="rule">创建房间邀请好友，或输入好友的房间码。</p>'+
+    '<div class="stack"><button id="create" class="action primary">'+icon('net')+'创建房间</button></div>'+
+    '<form id="join" class="options"><input id="room-code" aria-label="房间码" placeholder="6 位房间码" maxlength="6" autocomplete="off" spellcheck="false">'+
+    '<button class="action" type="submit">加入</button></form><div id="join-error" role="status"></div>')
+  $('room-code').value=code
+  $('join-error').textContent=message
+  $('create').onclick=()=>connect('')
+  $('join').onsubmit=e=>{
+    e.preventDefault()
+    const id=$('room-code').value.trim().toUpperCase()
+    if(!/^[A-HJ-NP-Z2-9]{6}$/.test(id)) {
+      $('join-error').textContent='请输入 6 位房间码'
+      return
+    }
+    connect(id)
+  }
+}
+function connect(code) {
+  openMenu('connecting','正在连接','<p class="rule">连接对战服务器…</p>')
+  series=0
+  pair=new Pair(code,{
+    waiting(id) {
+      openMenu('connecting','邀请好友',
+        '<p class="rule">分享链接或房间码，等好友加入。</p><div id="invite"></div>'+
+        '<button class="action primary" id="copy">复制邀请链接</button>')
+      $('invite').textContent=id
+      $('copy').onclick=async({currentTarget:button})=>{
+        try {
+          await navigator.clipboard.writeText(location.origin+location.pathname+'#room='+id)
+          button.textContent='链接已复制'
+        } catch {button.textContent='请分享上方房间码'}
+      }
+    },
+    paired() {
+      $('connection').hidden=false
+      if(pair.side===0) select(2)
+    },
+    status(direct,ms) {
+      const text=(pair.side+1)+'P · '+(direct?'直连':'中继')+(isFinite(ms)?' '+ms+' ms':'')
+      if($('connection').textContent!==text) $('connection').textContent=text
+    },
+    control:roomCommand,
+    input:packet=>sync?.receive(packet),
+    ended(reason) {
+      const finished=menu==='results'
+      if(finished) {
+        pair=sync=null
+        $('connection').hidden=true
+        $('again').hidden=true
+        $('exit').focus()
+        return
+      }
+      home()
+      online(reason===4004?'房间不存在或已满':reason===4001?'好友已离开房间':
+        reason===4008?'房间已过期':'连接已断开，请重试')
+    }
+  })
+}
+function sendSettings() {
+  if(pair?.side===0) pair.send('setup',{...config,bots:botCounts[2]})
+}
+function validSettings({picks,island,difficulty,pool,bots}) {
+  const index=(n,max)=>Number.isInteger(n) && n>=0 && n<max
+  return Array.isArray(picks) && picks.length===2 && picks[0]!==picks[1] && picks.every(i=>index(i,snacks.length)) &&
+    (island===-1 || index(island,islands.length)) && index(difficulty,levels.length) &&
+    Array.isArray(pool) && pool.length<=types.length && new Set(pool).size===pool.length && pool.every(t=>types.includes(t)) &&
+    Array.isArray(bots) && bots.length===islands.length && bots.every(n=>index(n,MAX_PLAYERS-1))
+}
+function roomCommand(command,value) {
+  if(command==='setup' && pair.side===1 && screen!=='play') {
+    if(!value || !validSettings(value)) return pair.close(1008)
+    const {picks,island,difficulty,pool,bots}=value
+    Object.assign(config,{picks,island,difficulty,pool})
+    botCounts[2]=bots
+    if(screen!=='select') select(2)
+    else {
+      choose(0,0)
+      choose(1,0)
+      stage.lineup(config)
+      settings()
+      if(island>=0) stage.scenery(island)
+    }
+  } else if(command==='pick' && !pair.side && screen==='select' && (value===1 || value===-1)) {
+    choose(1,value)
+  } else if(command==='start' && pair.side===1 && value===(value>>>0) &&
+    (screen==='select' || (menu==='results' && pair.again===series))) begin(value)
+  else if(command==='ready' && game && (value===epoch() || value===epoch()+1)) pair.ready=value
+  else if(command==='pause' && screen==='play' && menu!=='results') {
+    pair.paused=value===true
+    if(pair.paused && !menu) waitForPeer()
+    if(!pair.paused && menu==='waiting') resume()
+  } else if(command==='again' && value===series && series>0) {
+    pair.peerAgain=series
+    if(!pair.side && menu==='results' && pair.again===series) start()
+  }
+}
+function waitForPeer() {
+  openMenu('waiting','好友已暂停','<button class="action" id="exit">返回主菜单</button>')
+  $('close').hidden=true
+  $('exit').onclick=home
 }
 
 function powerIcon(type) {
@@ -321,19 +449,21 @@ function showControls() {
   }
   const tips=[]
   for(let i=0;i<game.humans;i++){
+    if(pair && pair.side!==i) continue
     const p=game.players[i]
     if(!p.alive) continue
     const count=hands(p),blade=firstBlade(game,p)
     const guide=mindBlade(game,p)
-    const dash=i?'/':game.humans===1?'空格':'L'
-    const shot=i?',':game.humans===1?'左键 / J':'J'
-    const cut=i?'.':game.humans===1?'右键 / K':'K'
+    const second=i && !pair, personal=game.humans===1 || pair
+    const dash=second?'/':personal?'空格':'L'
+    const shot=second?',':personal?'左键 / J':'J'
+    const cut=second?'.':personal?'右键 / K':'K'
     const action=p.frozen>0?'连按 '+dash+' 破冰！':
       p.burned>0?'踩水、踩冰或再冲刺 '+(2-p.fireDashes)+' 次灭火！':
       p.reverse>0?'方向反转 '+Math.ceil(p.reverse)+' 秒':
       p.guiding && guide?.guided?(guide.power.blast?'圈内控镖，松开原地倒计时':'圈内控镖，松开召回'):
       p.hidden?'伪装中　移动或攻击现身':
-      (game.time<5?(i?'方向键':'WASD')+' 移动　':'')+
+      (game.time<5?(second?'方向键':'WASD')+' 移动　':'')+
       throwHint(p,shot,blade,count)+
       '　'+cut+(count?' 近砍 / 拍桶':' 推击 / 拍桶')+'　'+dash+
       (p.power.warp && canTeleport(game,blade)?' 瞬移':' 冲刺')+(guide || (p.power.mind && count && !p.borrowed)?'　长按投掷控镖':'')
@@ -347,7 +477,11 @@ function showBanner(key,line='',small='') {
   banner=key
   $('banner').innerHTML=line?'<div class="big">'+line+'</div>'+(small?'<span class="keys">'+small+'</span>':''):''
 }
+function epoch() {
+  return series*(ROUNDS+1)+game.round
+}
 function reset() {
+  sync=null
   stage.scenery(game.map,game.nextMap)
   $('calls').replaceChildren()
   if(!stage.arenas[game.map]) {
@@ -359,21 +493,34 @@ function reset() {
     return
   }
   stage.fight.start()
-  phase='ready'
+  if(pair) {
+    sync=new Rollback(game,pair.side,epoch(),pair.input.bind(pair))
+    pair.send('ready',sync.epoch)
+  }
+  phase=pair?'sync':'ready'
   countdown=game.round===1?2.72:2.11
   bank=0
+  drawnAt=0
   clearTaps()
   how.hidden=false
-  showBanner('')
+  if(pair) showBanner('sync','等待好友加载…')
+  else showBanner('')
   scoreboard()
   updateMarkers()
   showControls()
   last=performance.now()
 }
 function start() {
+  if(pair?.side===1) return
+  const seed=pair?crypto.getRandomValues(new Uint32Array(1))[0]:undefined
+  pair?.send('start',seed)
+  begin(seed)
+}
+function begin(seed) {
+  series++
   const picks=config.picks.slice(0,config.humans)
   switchScreen('play')
-  game=new Match({...config,picks,bots:botCounts[config.humans]},event)
+  game=new Match({...config,picks,bots:botCounts[config.humans],seed},event)
   reset()
 }
 function openMenu(name,title,body) {
@@ -386,6 +533,10 @@ function openMenu(name,title,body) {
   music.volume=.13
 }
 function resume() {
+  if(menu==='pause' && pair) {
+    pair.send('pause',false)
+    if(pair.paused) return waitForPeer()
+  }
   modal.close()
   document.activeElement.blur()
   menu=null
@@ -396,6 +547,7 @@ function resume() {
   listen()
 }
 function pause() {
+  pair?.send('pause',true)
   openMenu('pause','暂停中',
     '<p class="rule">'+game.arena.name+'　'+game.arena.tip+'</p>'+
     '<div class="stack"><button id="resume" class="action primary">'+icon('play')+'继续对战</button>'+
@@ -417,7 +569,8 @@ function help() {
     '<tr><th>投掷 / 召回</th><td>左键 / J</td><td>,</td><td>B</td></tr>'+
     '<tr><th>近砍 / 弹反</th><td>右键 / K</td><td>.</td><td>X</td></tr>'+
     '<tr><th>冲刺</th><td>空格 / L</td><td>/</td><td>A</td></tr></tbody></table>'+
-    '<div class="tips"><p>受击掉一颗心，脚下光圈变大时短暂无敌。电脑举镖时可以侧移躲开。</p>'+
+    '<div class="tips"><p>联机双方都用 1P 键位，左下角显示你的席位和往返延迟。</p>'+
+    '<p>受击掉一颗心，脚下光圈变大时短暂无敌。电脑举镖时可以侧移躲开。</p>'+
     '<p>鼠标或右摇杆瞄准。用键盘时，停下会自动瞄准最近的对手。</p>'+
     '<p>按住投掷键并改变方向能让飞镖转弯。空手时再按一次召回。</p>'+
     '<p>空中拼刀会让两支镖弹开落地。金圈亮起的 '+LOCK+' 秒内不能召回，冲过去就能抢！</p>'+
@@ -440,10 +593,19 @@ function results() {
       '<span>淘汰 '+p.kills+' 人</span>'+stars(p.wins)+'</div>').join('')+'</div>'+
     '<div class="options"><button id="exit" class="action">主菜单</button><button id="again" class="action primary">再来一局</button></div>')
   $('exit').onclick=home
-  $('again').onclick=start
+  $('again').onclick=()=>{
+    if(!pair) return start()
+    pair.again=series
+    pair.send('again',series)
+    $('again').disabled=true
+    $('again').textContent='等待好友'
+    if(!pair.side && pair.peerAgain===series) start()
+  }
   $('again').focus()
 }
 function closeMenu() {
+  if(menu==='connecting') return home()
+  if(menu==='waiting') return
   if(menu==='guide') return help()
   if(menu==='results') return home()
   if(menu==='help' && screen==='play') return pause()
@@ -456,7 +618,7 @@ $('close').onclick=closeMenu
 modal.addEventListener('cancel',e=>{e.preventDefault(); closeMenu()})
 function stop() {
   clearInput()
-  if(screen==='play' && !menu) pause()
+  if(screen==='play' && !menu && (!pair || document.hidden)) pause()
   if(document.hidden) {
     music.pause()
     enableCues(false)
@@ -468,22 +630,57 @@ function command(key,pad=0) {
   const confirm=['Enter','NumpadEnter','PadStart','PadA'].includes(key)
   const back=key==='Escape' || key==='PadB'
   if(menu) {
-    if(confirm && menu==='results') start()
+    if(confirm && menu==='online') {
+      if(key==='PadA' || key==='PadStart') $('create').click()
+    } else if(confirm && menu==='results') {
+      if(!$('again').hidden) $('again').click()
+      else home()
+    }
     else if(confirm || back) closeMenu()
     return
   }
   if(screen==='home') {
     if(confirm || key==='Digit1') select(1)
     if(key==='Digit2') select(2)
+    if(key==='Digit3' && !$('online').hidden) online()
   } else if(screen==='select') {
     if(back) home()
     if(confirm) start()
+    if(pair) {
+      if(['KeyA','ArrowLeft','PadLeft'].includes(key)) pick(pair.side,-1)
+      if(['KeyD','ArrowRight','PadRight'].includes(key)) pick(pair.side,1)
+      return
+    }
     if(key==='KeyA' || key==='KeyD') choose(0,key==='KeyA'?-1:1)
     if(key==='ArrowLeft' || key==='ArrowRight') choose(config.humans-1,key==='ArrowLeft'?-1:1)
     if(key==='PadLeft' || key==='PadRight') choose(Math.min(config.humans-1,pad),key==='PadLeft'?-1:1)
   } else if(key==='Escape'||key==='KeyP'||key==='PadStart') pause()
 }
-controls($('stage'),command,modal)
+const readLocal=()=>sample(stage,latestPads,1)[0]
+controls($('stage'),command,modal,action=>{
+  if(sync && phase==='fight' && !menu && !document.hidden) sync.press(readLocal,action)
+})
+if(!$('online').hidden && /^#room=[A-HJ-NP-Z2-9]{6}$/i.test(location.hash)) {
+  const code=location.hash.slice(6).toUpperCase()
+  history.replaceState(null,'',location.pathname+location.search)
+  connect(code)
+}
+
+function localStep(dt,pads) {
+  bank+=dt
+  if(bank<STEP) return
+  const raw=sample(stage,pads,game.humans)
+  const inputs=[]
+  while(bank>=STEP && game.winner===undefined) {
+    for(let i=0;i<raw.length;i++) {
+      inputs[i]=intent(game,i,raw[i])
+      raw[i].flags&=~TAPS
+    }
+    game.step(STEP,inputs)
+    bank-=STEP
+  }
+  return game.winner!==undefined
+}
 
 function play(dt,pads) {
   if(phase==='loading') {
@@ -491,6 +688,7 @@ function play(dt,pads) {
     return
   }
   let sim=dt
+  if(phase==='sync' && pair.ready===sync.epoch) phase='ready'
   if(phase==='ready') {
     countdown-=dt
     if(countdown<=0) {
@@ -502,22 +700,21 @@ function play(dt,pads) {
       showBanner('count'+count,String(count),game.arena.tip)
     }
   } else if (phase==='fight') {
-    bank+=sim
-    const stepped=bank>=step
-    while(bank>=step && game.winner===undefined) {
-      game.step(step,input(game,stage,pads))
-      bank-=step
-    }
+    const ended=sync?sync.step(dt,readLocal):localStep(dt,pads)
+    const stepped=drawnAt!==game.time || ended
+    drawnAt=game.time
     if(stepped) updateMarkers()
-    if(game.time>.56) showBanner('')
-    if(game.winner!==undefined) {
+    if(sync?.blocked && !ended) showBanner('stall','等待网络…')
+    else if(game.time>.56 || banner==='stall') showBanner('')
+    if(ended) {
+      sync=null
       phase='finish'
       endTime=0
       how.hidden=true
       if(game.winner>=0) $('badge'+game.winner).querySelector('.stars b').textContent=game.score[game.winner]
       showBanner('')
     } else if(stepped) showControls()
-  } else {
+  } else if(phase==='finish') {
     const winner=game.winner,final=game.round===ROUNDS
     endTime+=dt
     if(endTime<.55) sim*=.257
@@ -540,8 +737,9 @@ function play(dt,pads) {
 function frame(now) {
   const dt=Math.max(0,Math.min((now-last)/1000,.084))
   last=now
-  const pads=!document.hidden && pollPads(command,config.humans,menu)
+  const pads=!document.hidden && pollPads(command,pair?1:config.humans,menu)
   if(pads && !menu) {
+    latestPads=pads
     if(screen==='play') play(dt,pads)
     else {
       clock+=dt

@@ -1,0 +1,22 @@
+[Unit]
+Description=Snack Spin room pairing and input relay
+After=network.target
+
+[Service]
+DynamicUser=yes
+WorkingDirectory=/opt/services/boomerang/app
+ExecStart=/usr/local/bin/node --max-old-space-size=64 server.mjs
+Restart=on-failure
+RestartSec=3
+MemoryMax=128M
+TasksMax=32
+NoNewPrivileges=yes
+PrivateTmp=yes
+ProtectSystem=strict
+ProtectHome=yes
+RestrictAddressFamilies=AF_INET AF_UNIX
+IPAddressDeny=any
+IPAddressAllow=localhost
+
+[Install]
+WantedBy=multi-user.target

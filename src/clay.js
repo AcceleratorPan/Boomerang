@@ -1,8 +1,10 @@
 import * as T from 'three'
 import {RoundedBoxGeometry} from 'three/addons/geometries/RoundedBoxGeometry.js'
+import {random} from './random.js'
 
 export function seed(n) {
-  return ()=>{ n=(Math.imul(n,1664525)+1013904223)>>>0; return n/4294967296 }
+  const state={seed:n}
+  return ()=>random(state)
 }
 export const pi=Math.PI, tau=2*pi
 export function put(parent,object,x=0,y=0,z=0) {

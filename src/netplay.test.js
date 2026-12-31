@@ -1,0 +1,127 @@
+import test from 'node:test'
+import assert from 'node:assert/strict'
+import {Match} from './match.js'
+import {Rollback,STEP} from './netplay.js'
+import {intent,pack,unpack} from './input.js'
+
+const idle={x:0,z:0,flags:0}
+const setup={humans:2,picks:[0,1],seed:521}
+function command(frame,side) {
+  const n=frame+side*37
+  const flags=(n%109===3?1:0)|(n%217===38?2:0)|(n%163===111?4:0)|(n%109<15?8:0)
+  return {x:n%300>150?-.84:.84,z:n%72>35?.74:-.74,flags:flags|32,target:[n%41-20,side?7:-9]}
+}
+
+test('Lost, duplicated and reordered ticks converge to the same simulation and effects',()=>{
+  const sent=[[],[]],events=[[],[],[]]
+  const matches=events.map(log=>new Match(setup,(name,p)=>log.push(name+':'+p.id)))
+  const links=matches.slice(0,2).map((g,i)=>new Rollback(g,i,19,(packet,final)=>{
+    if(final || packet[1]%11) sent[1-i].push({packet,at:tick+(final?1:2+packet[1]%7)})
+  }))
+  let tick=0
+  const done=[false,false]
+  while(tick++<1020 && !done.every(Boolean)) {
+    for(const [side,link] of links.entries()) {
+      if(done[side]) continue
+      sent[side]=sent[side].filter(({packet,at})=>{
+        if(at>tick) return true
+        link.receive(packet)
+        if(at%3===0) link.receive(packet)
+        return false
+      })
+      done[side]=link.step(STEP,()=>command(link.frame+1,side))
+    }
+  }
+  for(const s of links) s.flush(true)
+  for(const [i,s] of links.entries()) {
+    if(done[i]) continue
+    s.receive(sent[i].at(-1).packet)
+    s.settle()
+  }
+  const end=links[0].confirmed
+  assert.equal(links[1].confirmed,end)
+  assert.ok(end>1000 || done.every(Boolean))
+  const ref=matches[2]
+  for(let n=1;n<=end;n++) ref.step(STEP,[0,1].map(i=>intent(ref,i,unpack(...pack(command(n,i))))))
+  const {emit,...expected}=ref
+  for(const [i,s] of links.entries()) {
+    const {emit,...actual}=s.truth
+    assert.deepEqual(actual,expected)
+    // Local feedback can precede remote events, but must never fire twice.
+    assert.deepEqual(events[i].toSorted(),events[2].toSorted())
+  }
+})
+
+test('Respond locally before the first packet, never replay a tap, repair a stalled path',()=>{
+  const a=new Match(setup),b=new Match(setup),out=[]
+  let toB,toA
+  a.emit=name=>out.push(name)
+  const left=new Rollback(a,0,17,p=>{toB=p})
+  const right=new Rollback(b,1,17,p=>{toA=p})
+  left.step(STEP,()=>({...idle,flags:1}))
+  assert.equal(a.rings.length,1)
+  assert.equal(left.confirmed,0)
+  assert.equal(toB[1],1)
+  for(let i=0;i<40;i++) {
+    left.step(STEP,()=>idle)
+    right.step(STEP,()=>idle)
+  }
+  assert.equal(left.blocked,true)
+  left.receive(new Uint32Array([16,24,24]))
+  assert.equal(left.received,0)
+  left.receive(toA)
+  right.receive(toB)
+  left.settle()
+  right.settle()
+  assert.equal(left.blocked,false)
+  assert.equal(left.confirmed,24)
+  assert.equal(right.confirmed,24)
+  assert.deepEqual(a.rings,b.rings)
+  assert.equal(out.filter(e=>e==='throw').length,1)
+  right.flush(true)
+  left.receive(toA)
+  for(let i=0;i<4;i++) left.step(STEP,()=>idle)
+  assert.equal(toB.byteLength,12)
+})
+
+test('A press sends before the next render without gaining simulation time',()=>{
+  const game=new Match(setup), packets=[]
+  const peer=new Rollback(game,1,42,packet=>packets.push(packet))
+  const fire=()=>({...idle,flags:1})
+  peer.press(()=>({...idle,x:1}),false)
+  assert.equal(packets.length,1)
+  assert.equal(packets[0][1],1)
+  peer.press(fire,true)
+  assert.equal(packets.length,2)
+  assert.equal(game.rings[0].owner,1)
+  peer.press(fire,true)
+  peer.step(STEP*2,()=>idle)
+  assert.equal(peer.frame,2)
+})
+
+test('Seven rounds wait for the final reliable input and ignore late packets from the previous map',()=>{
+  const games=[new Match(setup),new Match(setup)]
+  const wire=[]
+  for(let round=1;round<=7;round++) {
+    const links=games.map((game,side)=>{
+      if(round>1) game.reset()
+      game.players[0].hp=1
+      game.zone.start=-22
+      return new Rollback(game,side,round+8,(packet,final)=>{wire[side]={packet,final}})
+    })
+    assert.equal(games[0].map,games[1].map)
+    if(round>1) {
+      links[0].receive(wire[1].packet)
+      assert.equal(links[0].received,0)
+    }
+    for(const p of links) assert.equal(p.step(4*STEP,()=>idle),false)
+    links[0].receive(wire[1].packet)
+    assert.equal(links[0].step(STEP,()=>idle),true)
+    assert.ok(wire[0].final)
+    links[1].receive(wire[0].packet)
+    assert.equal(links[1].step(STEP,()=>idle),true)
+    assert.ok(wire[1].final)
+    assert.deepEqual(games[0].score,[0,round])
+    assert.deepEqual(games[1].standings(),games[0].standings())
+  }
+})

@@ -49,7 +49,7 @@ export function shoot(g,p) {
   if(p.reload>0 || p.cut>0) return
   // A stolen blade spends one existing piece of the original volley, even after a split.
   const loan=p.borrowed,power=loan?{}:{...p.power},v=speed(p)
-  const b={id:loan?loan.id:p.id,owner:p.id,borrower:loan?p:null,x:p.x,z:p.z,vx:p.ax*v,vz:p.az*v,
+  const b={id:loan?loan.id:p.id,trail:++g.trailId,owner:p.id,borrower:loan?p:null,x:p.x,z:p.z,vx:p.ax*v,vz:p.az*v,
     age:0,launchAge:0,flight:0,spin:p.side,phase:'out',bounces:0,guided:false,
     radius:power.giant?.62:.34,volley:loan?loan.volley:{left:1},power,mark:0}
   if(loan) p.borrowed=null
@@ -106,7 +106,7 @@ function split(g,b) {
   const {vx,vz}=b
   for(let i=0;i<offsets.length;i++) {
     const angle=offsets[i]*.357,c=Math.cos(angle),s=Math.sin(angle)
-    const part=i?{...b}:b
+    const part=i?{...b,trail:++g.trailId}:b
     part.vx=vx*c-vz*s
     part.vz=vx*s+vz*c
     if(b.power.mind) {part.fanX=c;part.fanZ=s}
