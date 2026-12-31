@@ -144,6 +144,7 @@ export class Match {
         }
       }
       power[type]=true
+      if(type==='extra' && p.borrowed) checkLoan(this,p)
     }
     this.emit('get',p,{type})
     return true
@@ -551,7 +552,6 @@ export class Match {
     contacts.length=0
     let left=0, last=-1
     for(const p of this.players) {
-      if(p.borrowed) checkLoan(this,p)
       if(p.guiding && !mindBlade(this,p)) p.guiding=false
       if(p.alive) {left++;last=p.id}
     }

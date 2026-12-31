@@ -436,6 +436,43 @@ test('Simultaneous drops fill personal hands before a steal in either throw orde
     assert.equal(b.borrowed?.id,extra?undefined:a.id)
   }
 })
+test('A deflected blade returns before a steal when the deflector falls',()=>{
+  const g=new Match({humans:3,island:0,picks:[0,1,2],pool:[]}),[a,b,c]=g.players
+  Object.assign(a,{x:-4,z:0})
+  g.collect(c,'extra')
+  clash(g)
+  const [drop]=g.rings
+  shoot(g,c)
+  g.rings.at(-1).owner=b.id
+  Object.assign(b,{hp:1,burned:dt,burnFrom:a.id})
+  takeBlade(g,c,drop)
+  assert.deepEqual(g.rings,[drop])
+  assert.deepEqual([hands(a),hands(c)],[0,2])
+})
+test('Filling both hands returns a loan before its owner can steal another drop',()=>{
+  for(const extra of [true,false]) {
+    const g=new Match({humans:4,island:0,pool:[]}),[a,b,c,d]=g.players
+    Object.assign(a,{x:-4,z:0})
+    if(extra) g.collect(a,'extra')
+    g.collect(b,'extra')
+    for(const p of [c,d]) {
+      Object.assign(p,{x:p===c?-4:4,z:5.5,ax:p===c?1:-1,az:0})
+      shoot(g,p)
+    }
+    clash(g)
+    const [drop,,own,loan]=g.rings
+    takeBlade(g,a,loan)
+    assert.equal(a.borrowed,loan)
+    Object.assign(a,{x:own.x,z:own.z})
+    if(!extra) {
+      advance(g,1)
+      g.drop={x:a.x,z:a.z,type:'extra',until:g.time+1}
+    }
+    takeBlade(g,b,drop)
+    assert.ok(g.rings.includes(drop))
+    assert.deepEqual([hands(a),hands(b),hands(c)],[2,2,0])
+  }
+})
 test('A closer thief beats the original owner to a contested drop',()=>{
   const g=duel(),[a,b]=g.players
   clash(g)

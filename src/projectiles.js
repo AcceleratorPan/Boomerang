@@ -68,6 +68,7 @@ function recover(g,b) {
   home.thrown--
   home.reload=Math.max(home.reload,b.exploded?.29:.078)
   if(home.alive && !b.exploded) g.emit('catch',home)
+  if(home.borrowed) checkLoan(g,home)
 }
 export function checkLoan(g,p) {
   const b=p.borrowed
@@ -369,8 +370,7 @@ function resolveContact(g,b,p,guard,parry) {
 }
 function contact(g,b) {
   const home=g.players[b.id]
-  if(b.phase==='ground') return pickup(g,b,false)
-  if(b.phase==='fall') return
+  if(b.phase==='ground' || b.phase==='fall') return
   const catchAge=b.phase==='out'?b.age-b.launchAge:b.age
   if(!b.power.blast && catchAge>.12 && b.owner===b.id && !b.guided && dist2(home,b)<.82**2) return recover(g,b)
   if(!flying(g,b)) return
@@ -410,20 +410,30 @@ export function moveBlades(g,dt) {
     const b=g.rings[i]
     if(active(g,b)) contact(g,b)
   }
-  let live=0
+  let live=0,firstDrop
   for(let i=0;i<g.rings.length;i++) {
     const b=g.rings[i]
     if(!active(g,b)) {
       if(!b.gone && g.players[b.id].alive) recover(g,b)
       continue
     }
-    // Recoveries this tick can fill a hand before a steal.
-    if(b.phase==='ground') {
-      pickup(g,b,true)
-      if(b.gone) continue
-    }
+    if(b.phase==='ground') firstDrop??=live
     if(live<i) g.rings[live]=b
     live++
+  }
+  // Inactive blades and personal pickups can both fill a hand before a steal.
+  if(firstDrop!==undefined) {
+    const end=live
+    for(let i=firstDrop;i<end;i++) {
+      const b=g.rings[i]
+      if(b.phase==='ground') pickup(g,b,false)
+    }
+    live=firstDrop
+    for(let i=firstDrop;i<end;i++) {
+      const b=g.rings[i]
+      if(!b.gone && b.phase==='ground') pickup(g,b,true)
+      if(!b.gone) g.rings[live++]=b
+    }
   }
   if(live<g.rings.length) g.rings.length=live
 }
