@@ -7,6 +7,9 @@ export const FALL=.16, LOCK=1.2, LOAN=4
 const speed=p=>p.power.haste?22:18
 const ownHands=p=>Math.max(0,(p.power.extra?2:1)-p.thrown)
 export const hands=p=>Math.min(2,ownHands(p)+(p.borrowed?1:0))
+export function cancelEmptySwing(p) {
+  if(p.armed && !hands(p)) p.cut=0
+}
 export const canTake=(p,b)=>p.id===b.id || (!p.borrowed && ownHands(p)<2)
 export const loanLeft=(g,p)=>p.borrowed.until-g.time-1e-10
 export const locked=(g,b)=>b.phase==='fall' || (b.phase==='ground' && g.time<b.unlock)
@@ -70,6 +73,7 @@ export function checkLoan(g,p) {
   const b=p.borrowed
   if(!p.alive || !g.players[b.id].alive || loanLeft(g,p)<=0 || ownHands(p)===2) {
     p.borrowed=null
+    cancelEmptySwing(p)
     recover(g,b)
   }
 }

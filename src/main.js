@@ -333,7 +333,7 @@ function showControls() {
     const action=p.frozen>0?'连按 '+dash+' 破冰！':
       p.burned>0?'踩水、踩冰或再冲刺 '+(2-p.fireDashes)+' 次灭火！':
       p.reverse>0?'方向反转 '+Math.ceil(p.reverse)+' 秒':
-      p.guiding && guide?(guide.power.blast?'圈内控镖，松开原地倒计时':'圈内控镖，松开召回'):
+      p.guiding && guide?.guided?(guide.power.blast?'圈内控镖，松开原地倒计时':'圈内控镖，松开召回'):
       p.hidden?'伪装中　移动或攻击现身':
       (game.time<5?(i?'方向键':'WASD')+' 移动　':'')+
       throwHint(p,shot,blade,count)+

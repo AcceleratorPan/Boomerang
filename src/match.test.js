@@ -276,6 +276,22 @@ test('A loan starts at four seconds and expires before throw input on tick 480',
     assert.ok(!a.borrowed && !g.rings.some(r=>r.borrower))
   }
 })
+test('An expiring loan cancels a swing only if it leaves both hands empty',()=>{
+  for(const spare of [false,true]) {
+    const g=duel(),[a,b]=g.players
+    clash(g)
+    if(spare) takeBlade(g,a,g.rings[0])
+    takeBlade(g,a,g.rings.at(-1))
+    advance(g,LOAN/dt-2)
+    Object.assign(b,{x:a.x+2.45,z:a.z})
+    g.step(dt,[{x:1,z:0,cut:true}])
+    assert.ok(a.cut>0 && b.hp===HEALTH)
+    advance(g,1)
+    assert.ok(!a.borrowed && a.cutCD>0)
+    assert.equal(a.cut>0,spare)
+    assert.equal(b.hp,spare?HEALTH-1:HEALTH)
+  }
+})
 test('A borrower eliminated earlier in the same tick cannot turn a win into a draw',()=>{
   const g=duel(),[a,b]=g.players
   g.collect(a,'extra')
@@ -493,6 +509,19 @@ test('A swing damages with either hand armed and only shoves with both empty',()
     assert.equal(b.hp,mode==='away'?HEALTH:HEALTH-1)
     if(mode==='away') assert.ok(b.vx>10 && b.stun>0)
   }
+})
+test('Replacing the last held extra blade during a swing cancels the attack',()=>{
+  const g=onIsland('surf'),[a,b]=g.players
+  g.time=7
+  g.pool=['shield']
+  Object.assign(a,{x:-1.4,z:0})
+  Object.assign(b,{x:2.1,z:0})
+  for(const type of ['extra','phase','haste']) g.collect(a,type)
+  g.step(dt,[{x:0,z:0,throw:true,aim:[-1,0]}])
+  advance(g,18)
+  for(let i=0;i<11;i++) g.step(dt,[{x:1,z:0,cut:i===0},{x:-1,z:0}])
+  assert.ok(a.power.shield && !hands(a) && !a.cut && a.cutCD>0)
+  assert.equal(b.hp,HEALTH)
 })
 test('A shove cannot send a frozen fighter sliding across the arena',()=>{
   const g=duel(),[a,b]=g.players
@@ -975,6 +1004,18 @@ test('Contact fire cannot reignite a fighter on blue ice or an ice trail, only a
     assert.ok(a.burned>0 && (island===4 || a.cold>0))
   }
 })
+test('Contact fire spreads just one step per tick in either update order',()=>{
+  for(const reverse of [false,true]) {
+    const g=new Match({island:0,humans:2,picks:[0,1,2]}),[a,b,c]=g.players
+    g.actors=reverse?[b,c,a]:[a,b,c]
+    for(const p of g.players) Object.assign(p,{x:1.1*p.id,z:0})
+    g.ignite(a,a.id)
+    advance(g,1)
+    assert.ok(b.burned && !c.burned)
+    advance(g,1)
+    assert.ok(c.burned && c.burnFrom===a.id)
+  }
+})
 test('An erupting vent only ignites a fighter once the ice underfoot disappears',()=>{
   const g=onIsland('vent'),a=g.players[0],[[x,z]]=g.arena.pads
   let burns=0
@@ -1300,6 +1341,23 @@ test('Soda knocks fighters away, douses fires and cancels a lit fuse',()=>{
   assert.ok(!a.burned && !g.blocks.all[1].fuse && b.vx>0)
   assert.equal(g.patches.size,1)
   assert.equal(g.field.near(-3,0).length,0)
+})
+test('A soda splash blocks contact fire in both directions just for the impact tick',()=>{
+  for(const cut of [false,true]) for(const source of ['inside','outside','both']) {
+    const g=new Match({island:0,humans:2,picks:[0,1,2]}),[a,b,c]=g.players
+    Object.assign(a,{x:7.65,z:7.25,ax:-1,az:0})
+    if(!cut) shoot(g,a)
+    advance(g,6)
+    Object.assign(b,{x:1.35,z:7.25})
+    Object.assign(c,{x:1.1,z:6.17})
+    if(source!=='outside') g.ignite(b,a.id)
+    if(source!=='inside') g.ignite(c,a.id)
+    g.step(dt,[{x:0,z:0,cut}])
+    assert.ok(!b.burned)
+    assert.equal(c.burned>0,source!=='inside')
+    advance(g,1)
+    assert.equal(b.burned>0,source!=='inside')
+  }
 })
 test('Soda douses nearby fuses lit by the same blast regardless of map order',()=>{
   for(const reverse of [false,true]) {

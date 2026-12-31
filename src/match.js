@@ -1,6 +1,6 @@
 import {W,D,R,PORTAL_RADIUS,Grid,Walls,BELL,SLAB,dist,dist2,clamp,inside,landingDistance,collide,clearPath,detour,wet,pools,islands,corners,triangle} from './arena.js'
 import {pads,travel,land,cutProps,stepProps,douse,ventPhase,BLAST,crossesGrid,slabOpen} from './terrain.js'
-import {blastRadius,headingTo,hands,shoot,teleport,moveBlades,firstBlade,mindBlade,canTeleport,warpHits,canTake,locked,checkLoan,flying} from './projectiles.js'
+import {blastRadius,headingTo,hands,cancelEmptySwing,shoot,teleport,moveBlades,firstBlade,mindBlade,canTeleport,warpHits,canTake,locked,checkLoan,flying} from './projectiles.js'
 import {types} from './powers.js'
 
 export const ROUNDS=7, HEALTH=3, LIMIT=60, DASH=1.02, CUT=.24, MAX_PLAYERS=4
@@ -77,6 +77,7 @@ export class Match {
     this.rings=[]
     this.moveEffects=[]
     this.splashes=[]
+    this.fireContacts=[]
     this.recentClashes=[]
     const count=this.counts[this.map], spawns=count===3?triangle:corners
     // Each map can have a different bot count, so rotate starts separately by player count.
@@ -131,6 +132,7 @@ export class Match {
       if(slots.length===3) {
         const oldest=slots[0]
         delete power[oldest]
+        if(oldest==='extra') cancelEmptySwing(p)
         if(oldest==='mind') p.guiding=false
         if(oldest==='hide') {p.hidden=false;p.wait=0}
         if(oldest==='decoy') {
@@ -326,7 +328,7 @@ export class Match {
       if(d2>=range*range) continue
       const d=Math.sqrt(d2)
       const nx=d?dx/d:p.id<q.id?1:-1,nz=d?dz/d:0
-      if(d<1.16 && p.burned>0 && !q.onIce) this.ignite(q,p.burnFrom)
+      if(d<1.16 && p.burned>0 && !q.burned && !q.onIce) this.fireContacts.push(p,q)
       if(p.cut>0 && (p.armed || q.frozen<=0) && nx*p.ax+nz*p.az>.015 && q.dash<=0 && q.grace<=0 &&
         !p.hitSet.has(q.id) && clearPath(p,q.x,q.z,this.blocks,.03)) {
         p.hitSet.add(q.id)
@@ -537,6 +539,13 @@ export class Match {
       for(const b of this.splashes) douse(this,b)
       this.splashes.length=0
     }
+    // Resolve contacts once after all splashes so a new fire cannot spread again this tick.
+    const contacts=this.fireContacts
+    for(let i=0;i<contacts.length;i+=2) {
+      const p=contacts[i],q=contacts[i+1]
+      if(p.alive && p.burned>0 && q.alive && q.dousedAt!==this.time) this.ignite(q,p.burnFrom)
+    }
+    contacts.length=0
     let left=0, last=-1
     for(const p of this.players) {
       if(p.borrowed) checkLoan(this,p)

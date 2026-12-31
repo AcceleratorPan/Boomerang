@@ -45,6 +45,10 @@ function push(g,x,z,radius,force,source) {
 
 export function douse(g,b) {
   g.emit('splash',b)
+  for(const p of g.actors) if(dist2(p,b)<SPLASH**2) {
+    p.burned=0
+    p.dousedAt=g.time
+  }
   for(const f of g.patches) if(f.type==='fire' && dist2(f,b)<SPLASH**2) g.removePatch(f)
   for(const barrel of g.blocks.barrels) if(barrel.fuse && dist2(barrel,b)<SPLASH**2) {
     barrel.fuse=barrel.vx=barrel.vz=0
@@ -69,7 +73,6 @@ export function strike(g,b,owner,chain=false) {
     if(b.type===BOX) return g.emit('wood',b)
     if(g.deferDousing) g.splashes.push(b)
     else douse(g,b)
-    for(const p of g.actors) if(dist2(p,b)<SPLASH**2) p.burned=0
     push(g,b.x,b.z,SPLASH,22)
   }
 }
