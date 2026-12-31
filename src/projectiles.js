@@ -213,8 +213,7 @@ function clashes(g,count) {
     }
   }
 }
-function bounce(g,b,block) {
-  strikeOnContact(g,block,b.owner)
+function bounce(g,b) {
   g.emit('bounce',b)
   if(++b.bounces>=3 && !b.guided) {
     if(b.power.blast) b.phase='fuse'
@@ -283,9 +282,21 @@ function flight(g,b,p,dt) {
   if(b.phase==='out') {
     if(b.power.drill) {
       if(Math.abs(b.x)>W-r || Math.abs(b.z)>D-r) release(b)
-    } else collide(b,r,g.blocks,block=>bounce(g,b,block))
-    // Keep the actual portal exit instead of pulling the shot back through walls.
-    if(control && b.phase==='out' && !inRange(b,p)) release(b)
+    } else {
+      let wall
+      collide(b,r,g.blocks,block=>{
+        strikeOnContact(g,block,b.owner)
+        wall=block??g.arena
+        if(!b.guided || wall!==b.lastWall) bounce(g,b)
+      })
+      if(b.guided || b.lastWall) b.lastWall=wall
+    }
+    if(control && b.phase==='out' && !inRange(b,p)) {
+      // Keep the rebound velocity, but never pull a blade back through a portal.
+      if(b.guided && !warped && inRange({x,z},p)) {
+        b.x=x; b.z=z
+      } else release(b)
+    }
   }
   // Both trails follow the actual step, excluding the jump between portals.
   const dx=(warped?entryX:b.x)-x,dz=(warped?entryZ:b.z)-z

@@ -205,11 +205,11 @@ export function land(g,p) {
 export function pads(g,p,blade=false) {
   const {kind,pads,portals}=g.arena
   const returning=blade && p.phase!=='out'
-  // A straight recall through both mouths must not loop forever.
-  if(returning && p.returnedViaPortal) return
   for(let i=0;i<portals.length;i++) {
     const entry=portals[i]
     if(dist2(p,entry)>PORTAL_RADIUS**2) continue
+    // A straight recall through both mouths must not loop forever.
+    if(returning && p.returnedViaPortal) return
     if(p.sliding) p.sliding=false
     if(p.tile===entry || (returning && dist2(g.players[p.id],entry)<=PORTAL_RADIUS**2)) return
     const exit=portals[1-i]

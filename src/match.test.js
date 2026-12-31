@@ -864,6 +864,32 @@ test('Mind shots can slide along the radius and steer back, with or against the 
     assert.ok(blade.guided && distance()<MIND_RADIUS-1)
   }
 })
+test('A mind blade held against a wall at the radius rebounds only once and stays controlled',()=>{
+  const g=onIsland('surf'),[a]=g.players
+  Object.assign(a,{x:-19.41,z:-.79})
+  g.collect(a,'mind')
+  g.step(dt,[{...steerRight,throw:true}])
+  for(let i=1;i<130;i++) g.step(dt,[steerRight])
+  for(let i=0;i<25;i++) g.step(dt,[{...steerRight,steer:[0,-1]}])
+  const [blade]=g.rings
+  assert.ok(blade.bounces===1 && blade.vx>0)
+  assert.ok(a.guiding && blade.guided)
+  assert.ok(Math.hypot(blade.x-a.x,blade.z-a.z)<=MIND_RADIUS+1e-9)
+  assert.ok(!inside(blade.x,blade.z,g.blocks,blade.radius))
+})
+test('Holding a mind blade against a wall or arena edge does not repeat the impact',()=>{
+  for(const [x,z,dir] of [[-6,-3.1,-1],[20,0,1]]) {
+    const g=onIsland('surf'),[a]=g.players,aim=[dir,0]
+    Object.assign(a,{x,z})
+    g.collect(a,'mind')
+    const input={x:dir,z:0,aim,steer:aim,hold:true}
+    g.step(dt,[{...input,throw:true}])
+    for(let i=1;i<120;i++) g.step(dt,[input])
+    const [blade]=g.rings,hits=blade.bounces
+    for(let i=0;i<10;i++) g.step(dt,[input])
+    assert.ok(hits>0 && blade.bounces===hits)
+  }
+})
 test('The wind keeps a drifting mind blade’s trail and ground marks moving',()=>{
   for(const type of ['fire','ice']) {
     const g=onIsland('wind'),[a]=g.players
@@ -1526,6 +1552,21 @@ test('A returning or recalled blade can cross a portal without looping past its 
     assert.ok(b.crossed && Math.abs(b.x-exit.x)<2)
     advance(g,240)
     assert.equal(hands(a),1)
+  }
+})
+test('A parried recall can re-enter its portal only after leaving the exit',()=>{
+  for(const frames of [6,7]) {
+    const g=onIsland('portal'),[a,b]=g.players,[exit,entry]=g.arena.portals
+    Object.assign(a,{x:entry.x*1.2,z:entry.z*1.2})
+    Object.assign(b,{x:exit.x+2.4,z:exit.z-1})
+    shoot(g,a)
+    const [blade]=g.rings
+    Object.assign(blade,entry,{phase:'fast',age:.3})
+    advance(g,frames)
+    g.step(dt,[undefined,{x:-1,z:0,cut:true}])
+    assert.equal(blade.owner,b.id)
+    advance(g,1)
+    assert.equal(blade.tile,frames===7?entry:exit)
   }
 })
 test('Spring flowers carry fighters over a hedge and the landing pushes neighbors',()=>{
