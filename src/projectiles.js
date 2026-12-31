@@ -1,4 +1,4 @@
-import {W,D,R,GRAVITY,PORTAL_RADIUS,dist,dist2,clamp,collide,inside,clearPath} from './arena.js'
+import {W,D,R,BELL,GRAVITY,PORTAL_RADIUS,dist,dist2,clamp,collide,inside,clearPath} from './arena.js'
 import {strikeOnContact,pads,travel,crossesGrid,blastProps} from './terrain.js'
 import {MIND_RADIUS} from './powers.js'
 
@@ -285,13 +285,15 @@ function flight(g,b,p,dt) {
     if(b.power.drill) {
       if(Math.abs(b.x)>W-r || Math.abs(b.z)>D-r) release(b)
     } else {
-      let hitWall=false
+      let hitWall=false,bell
       collide(b,r,g.blocks,block=>{
-        strikeOnContact(g,block,b.owner)
+        if(block?.type===BELL) bell=block
+        if(!b.guided || block!==b.touchingBell) strikeOnContact(g,block,b.owner)
         if(!b.guided || (!hitWall && !b.touchingWall)) bounce(g,b)
         hitWall=true
       })
       if(b.guided || b.touchingWall) b.touchingWall=hitWall
+      if(bell || b.touchingBell) b.touchingBell=bell
     }
     if(control && b.phase==='out' && !inRange(b,p)) {
       // Keep the rebound velocity, but never pull a blade back through a portal.

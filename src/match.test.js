@@ -1524,6 +1524,18 @@ test('Hitting the pier bell opens both gates, and they wait for a clear crossing
   assert.ok(gates.every(b=>!b.open))
   assert.ok(around()>.1)
 })
+test('A guided blade must leave the pier bell before it can ring again',()=>{
+  const g=onIsland('dock'),[a]=g.players,events=[]
+  Object.assign(a,{x:11.5,z:-4.1})
+  g.collect(a,'mind')
+  g.emit=name=>{if(name==='bell' || name==='close') events.push(name)}
+  g.step(dt,[{...steerRight,throw:true}])
+  for(let i=1;i<750;i++) g.step(dt,[steerRight])
+  assert.deepEqual(events,['bell','close'])
+  for(let i=0;i<12;i++) g.step(dt,[{...steerRight,steer:[-1,0]}])
+  for(let i=0;i<30;i++) g.step(dt,[steerRight])
+  assert.deepEqual(events,['bell','close','bell'])
+})
 test('Every portal pair carries throws and fighters both ways and unlocks only after leaving',()=>{
   for(const island of islands.keys()) for(const i of [0,1]) {
     const g=new Match({island,humans:2,picks:[0,1]})
