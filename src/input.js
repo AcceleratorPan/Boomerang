@@ -143,7 +143,7 @@ export function input(match,stage,pads) {
       if(stick) aim=stick
       if(pad.hold) {
         hold=true
-        steer=stick
+        if(stick || x || z || !pointers.size) steer=stick
       }
     }
     if(!aim) aim=assisted(p,match.actors,x,z)
