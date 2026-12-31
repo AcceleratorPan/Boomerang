@@ -18,7 +18,8 @@ export function controls(canvas,command) {
     if(e.code==='Escape' || (activate && e.repeat)) e.preventDefault()
     if(e.repeat || (activate && e.target.closest('button'))) return
     if(e.code==='Space' || e.code.startsWith('Arrow')) e.preventDefault()
-    if(['KeyJ','KeyK'].includes(e.code)) mouse=null
+    if(e.code==='KeyJ') mouse=hover=null
+    if(e.code==='KeyK') mouse=null
     down.add(e.code)
     tapped.add(e.code)
     command(e.code)
@@ -30,6 +31,7 @@ export function controls(canvas,command) {
     if(!hold && pointers.size && !pointers.has(id)) return
     mouse=[e.clientX,e.clientY]
     if(hold || pointers.size) pointers.set(id,mouse)
+    hover=id==='mouse' && !pointers.size?mouse:null
   }
   const release=id=>{
     const aiming=pointers.get(id)===mouse
@@ -37,7 +39,6 @@ export function controls(canvas,command) {
   }
   canvas.addEventListener('pointermove',e=>{
     if(!secondaryTouch(e)) point(e,pointerKey(e))
-    if(e.pointerType==='mouse' && !pointers.size) hover=mouse
   })
   const press=(e,id)=>{
     point(e,id,e.button===0)
@@ -84,7 +85,7 @@ export function pollPads(command,humans,inMenu) {
       const action=(a,b)=>(buttons[a]?.pressed || buttons[b]?.pressed) && !last[a] && !last[b]
       const throwTap=hold && !last.hold, cut=action(2,5)
       if((throwTap || (cut && !hold && !inMenu)) &&
-        !player && !pointers.size && !down.has(keys[4])) mouse=null
+        !player && !pointers.size && !down.has(keys[4])) mouse=hover=null
       if(throwTap) tapped.add(keys[4])
       if(cut) tapped.add(keys[5])
       if(action(0,4)) tapped.add(keys[6])
@@ -134,8 +135,8 @@ export function input(match,stage,pads) {
     const hold=keyHold || (!i && pointers.size>0) || !!pad?.hold
     let x=+down.has(right)-down.has(left), z=+down.has(bottom)-down.has(up)
     let aim=null, steer=null
-    const cursor=!i && (mouse || (pointers.size && !x && !z &&
-      (pointers.get('mouse') || pointers.values().next().value)))
+    const cursor=!i && (mouse || (hold && !x && !z &&
+      (pointers.size?pointers.get('mouse') || pointers.values().next().value:hover)))
     if(cursor) {
       const [mx,mz]=stage.target(cursor)
       aim=aimAt(p,mx-p.x,mz-p.z)
