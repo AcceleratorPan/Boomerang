@@ -436,6 +436,26 @@ test('Simultaneous drops fill personal hands before a steal in either throw orde
     assert.equal(b.borrowed?.id,extra?undefined:a.id)
   }
 })
+test('A rival filling their hands by pickup or theft frees a contested blade without a false steal',()=>{
+  for(const steal of [false,true]) {
+    const g=new Match({humans:4,island:0,pool:[]}),[a,b,c,d]=g.players,thieves=[]
+    g.collect(a,'extra')
+    g.collect(b,'extra')
+    Object.assign(c,{x:-4,z:0,ax:1,az:0})
+    Object.assign(steal?d:b,{x:4,z:0,ax:-1,az:0})
+    Object.assign(a,{x:.2,z:-2.83,ax:0,az:1})
+    Object.assign(steal?b:d,{x:.2,z:5.17,ax:0,az:-1})
+    for(const p of steal?[c,d,a,b]:[c,a,b,d]) shoot(g,p)
+    advance(g,48)
+    g.emit=(name,p)=>{if(name==='steal') thieves.push(p.id)}
+    Object.assign(a,{x:-.71,z:.08})
+    Object.assign(b,{x:.54,z:0})
+    advance(g,1)
+    assert.deepEqual(g.rings.map(r=>r.id),[c.id,steal?b.id:d.id])
+    assert.deepEqual(g.players.map(hands),[2,2,0,0])
+    assert.deepEqual(thieves,steal?[b.id]:[])
+  }
+})
 test('A deflected blade returns before a steal when the deflector falls',()=>{
   const g=new Match({humans:3,island:0,picks:[0,1,2],pool:[]}),[a,b,c]=g.players
   Object.assign(a,{x:-4,z:0})

@@ -159,23 +159,17 @@ function drop(g,b) {
   b.phase=b.borrower?'fast':'ground'
   b.unlock=g.time+LOCK-1e-10
 }
-function pickup(g,b,allowSteal) {
+function nearestPicker(g,b,claims) {
   let closest,best=1.06**2
-  if(!allowSteal && dist2(g.players[b.id],b)>=best) return
   for(const p of g.players) {
     if(!p.alive || p.air>0 || p.frozen>0 || !canTake(p,b)) continue
+    if(p.id!==b.id && claims?.[p.id]) continue
     const d=dist2(p,b)
     if(d>=best || !clearPath(p,b.x,b.z,g.blocks,0)) continue
     best=d
     closest=p
   }
-  if(!closest) return
-  if(closest.id===b.id) return recover(g,b)
-  if(!allowSteal) return
-  b.gone=true
-  b.until=g.time+LOAN
-  closest.borrowed=b
-  g.emit('steal',closest)
+  return closest
 }
 function knock(b,vx,vz) {
   b.owner=b.id
@@ -421,17 +415,30 @@ export function moveBlades(g,dt) {
     if(live<i) g.rings[live]=b
     live++
   }
-  // Inactive blades and personal pickups can both fill a hand before a steal.
   if(firstDrop!==undefined) {
     const end=live
-    for(let i=firstDrop;i<end;i++) {
-      const b=g.rings[i]
-      if(b.phase==='ground') pickup(g,b,false)
-    }
+    // A personal pickup can fill a hand and invalidate an earlier steal, even via a returned loan.
+    let claims
+    do {
+      if(claims) claims.length=0
+      for(let i=firstDrop;i<end;i++) {
+        const b=g.rings[i]
+        if(b.gone || b.phase!=='ground') continue
+        const p=nearestPicker(g,b,claims)
+        if(!p) continue
+        if(p.id===b.id) recover(g,b)
+        else (claims??=[])[p.id]=b
+      }
+    } while(claims?.some((b,id)=>!canTake(g.players[id],b)))
+    claims?.forEach((b,id)=>{
+      b.gone=true
+      b.until=g.time+LOAN
+      g.players[id].borrowed=b
+      g.emit('steal',g.players[id])
+    })
     live=firstDrop
     for(let i=firstDrop;i<end;i++) {
       const b=g.rings[i]
-      if(!b.gone && b.phase==='ground') pickup(g,b,true)
       if(!b.gone) g.rings[live++]=b
     }
   }
