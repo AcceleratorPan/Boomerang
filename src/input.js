@@ -66,9 +66,9 @@ const actions=[['KeyA','KeyD','KeyW','KeyS','KeyJ','KeyK','KeyL'],
                ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Comma','Period','Slash']]
 export function pollPads(command,humans,inMenu) {
   const slots=navigator.getGamepads?.()||[]
-  const pads=slots.filter(pad=>pad?.mapping==='standard')
+  const pads=[]
   previousPads.length=slots.length
-  let menu,directions,i=0
+  let menu,directions
   for(let slot=0;slot<slots.length;slot++) {
     const pad=slots[slot]
     if(pad?.mapping!=='standard') {
@@ -78,9 +78,12 @@ export function pollPads(command,humans,inMenu) {
     const {buttons}=pad, last=previousPads[slot]??=[]
     const newPress=j=>buttons[j]?.pressed && !last[j]
     // A B press that closes a menu belongs to that menu until released.
-    if(newPress(1)) last.menuB=!!inMenu
+    const back=newPress(1)
+    if(back) last.menuB=!!inMenu
     const hold=buttons[7]?.pressed || (buttons[1]?.pressed && !last.menuB)
-    const player=humans===2 && pads.length===1?1:i
+    // A single controller in a two-player match belongs to player two.
+    const solo=humans===2 && !pads.length && !slots.some((p,i)=>i>slot && p?.mapping==='standard')
+    const player=solo?1:pads.length
     // Queue taps before menu commands so resume can consume its own button.
     if(player<humans) {
       const keys=actions[player]
@@ -92,15 +95,15 @@ export function pollPads(command,humans,inMenu) {
       if(cut) tapped.add(keys[5])
       if(action(0,4)) tapped.add(keys[6])
     }
-    if(newPress(9)) menu=['PadStart',i]
-    else if(!menu && newPress(0)) menu=['PadA',i]
-    else if(!menu && newPress(1)) menu=['PadB',i]
+    if(newPress(9)) menu=['PadStart',player]
+    else if(!menu && newPress(0)) menu=['PadA',player]
+    else if(!menu && back) menu=['PadB',player]
     if(newPress(14)) (directions??=[]).push(['PadLeft',player])
     if(newPress(15)) (directions??=[]).push(['PadRight',player])
     for(let j=0;j<buttons.length;j++) last[j]=buttons[j].pressed
     last.hold=hold
     last.axes=pad.axes
-    pads[i++]=last
+    pads[player]=last
   }
   if(directions) for(const direction of directions) command(...direction)
   if(menu) command(...menu)
@@ -114,8 +117,7 @@ function aimAt(p,x,z) {
   const angle=headingTo(p,x,z)
   return [Math.cos(angle),Math.sin(angle)]
 }
-function assisted(p,players,x,z) {
-  const face=direction(x,z)
+function assisted(p,players,face) {
   let target,best=Infinity
   for(const q of players) {
     if(q===p || !q.alive || q.hidden || q.source===p.id) continue
@@ -132,32 +134,33 @@ export function input(match,stage,pads) {
     const p=match.players[i]
     if(!p.alive) continue
     const [left,right,up,bottom,attack,cut,dash]=actions[i]
-    const pad=pads[match.humans===2 && pads.length===1?i-1:i]
+    const pad=pads[i]
     const keyHold=down.has(attack)
     const hold=keyHold || (!i && pointers.size>0) || !!pad?.hold
     let x=+down.has(right)-down.has(left), z=+down.has(bottom)-down.has(up)
     let aim=null, steer=null
     const cursor=!i && (mouse || (hold && !x && !z &&
       (pointers.size?pointers.get('mouse') || pointers.values().next().value:hover)))
-    if(cursor) {
+    let movingStick=false
+    if(pad) {
+      const [lx,lz,rx,rz]=pad.axes
+      movingStick=lx*lx+lz*lz>.23**2
+      if(rx*rx+rz*rz>.25**2) {
+        aim=direction(rx,rz)
+        if(hold) steer=aim
+      }
+      if(movingStick) {x=lx;z=lz}
+    }
+    if(cursor && !aim) {
       const [mx,mz]=stage.target(cursor)
       aim=aimAt(p,mx-p.x,mz-p.z)
-      if(hold && (pointers.size || (!x && !z && (keyHold || cursor===hover)))) {
+      if(hold && !movingStick && (pointers.size || (!x && !z && (keyHold || cursor===hover)))) {
         const blade=mindBlade(match,p) || match.rings.find(b=>b.phase==='out' && b.owner===p.id && (b.id===p.id || b.borrower===p))
         if(blade) steer=direction(mx-blade.x,mz-blade.z)
       }
     }
-    if(pad) {
-      const [lx,lz,rx,rz]=pad.axes
-      if(lx*lx+lz*lz>.23**2) {x=lx;z=lz;steer=null}
-      const stick=rx*rx+rz*rz>.25**2?direction(rx,rz):null
-      if(stick) {
-        aim=stick
-        if(hold) steer=stick
-      }
-    }
-    if(!aim) aim=assisted(p,match.actors,x,z)
     if(hold && !steer) steer=direction(x,z)
+    if(!aim) aim=assisted(p,match.actors,hold?steer:direction(x,z))
     result[i]={x,z,aim,steer,hold,
       throw:tapped.has(attack),cut:tapped.has(cut),dash:tapped.has(dash)||(!i && tapped.has('Space'))}
   }

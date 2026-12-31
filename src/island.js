@@ -148,7 +148,7 @@ function palm(p,x,y,z,s,rot=0) {
   }
   for(const s of [-1,0,1]) orb(top,s?0x924626:0xba5d29,s*.24,-.105,s?.13:.33,.225,.275,.217,0)
 }
-function flower(p,x,y,z,c=0xfffaf1,r=.18,tilt=-1.08) {
+function flower(p,x,y,z,c,r,tilt=-1.08) {
   const f=group(p,x,y,z)
   f.rotation.x=tilt
   f.scale.setScalar(r)
@@ -161,10 +161,10 @@ function flower(p,x,y,z,c=0xfffaf1,r=.18,tilt=-1.08) {
 function tuft(p,x,y,z,s,autumn=false) {
   const bush=group(p,x,y,z)
   bush.scale.setScalar(s)
+  const col=autumn?[0xf18529,0xfb5043,0xffc42e]:[0x199852,0x39b63c,0x8fd424]
   for(let k=0;k<7;k++){
-    const a=k*2.39,b=group(bush)
-    b.rotation.y=a
-    const col=autumn?[0xf18529,0xfb5043,0xffc42e]:[0x199852,0x39b63c,0x8fd424]
+    const b=group(bush)
+    b.rotation.y=k*2.39
     orb(b,col[k%3],.19,.28,.06,.186,.46-.036*(k%4),.118,0).rotation.z=-.45-.2*(k%4)
   }
 }

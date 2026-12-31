@@ -3,7 +3,7 @@ import {pads,travel,land,cutProps,stepProps,douse,ventPhase,BLAST,crossesGrid,sl
 import {blastRadius,headingTo,hands,cancelEmptySwing,shoot,teleport,moveBlades,firstBlade,mindBlade,canTeleport,warpHits,canTake,locked,checkLoan,flying} from './projectiles.js'
 import {types} from './powers.js'
 
-export const ROUNDS=7, HEALTH=3, LIMIT=60, DASH=1.02, CUT=.24, MAX_PLAYERS=4
+export const ROUNDS=7, HEALTH=3, LIMIT=60, CUT=.24, MAX_PLAYERS=4
 const WORLD=Math.hypot(W,D)
 export const reach=p=>p.armed?(p.power.giant?3.01:2.38):1.39
 const empty={x:0,z:0}
@@ -157,7 +157,6 @@ export class Match {
     if(Math.abs(x)>W || Math.abs(z)>D || inside(x,z,this.blocks,.08) || (type==='fire' && wet(x,z))) return
     const until=this.time+3.32
     for(const f of this.field.near(x,z)) {
-      if(Math.abs(f.x-x)>.53 || Math.abs(f.z-z)>.53) continue
       const d2=(x-f.x)**2+(z-f.z)**2
       if(f.type!==type && d2<.28) {
         this.removePatch(f)
@@ -202,8 +201,7 @@ export class Match {
     if(p.air<=0) {
       let flame
       for(const f of this.field.near(p.x,p.z)) {
-        const dx=p.x-f.x,dz=p.z-f.z
-        if(dx*dx+dz*dz>.56) continue
+        if(dist2(p,f)>.56) continue
         if(f.type==='ice') {ice=p.onIce=true;break}
         flame=f
       }
@@ -218,6 +216,10 @@ export class Match {
       p.cold+=dt
       if(p.cold>.41) this.freeze(p)
     } else p.cold=Math.max(0,p.cold-dt*2)
+  }
+  hitFrom(p,source,d=dist(p,source)) {
+    const length=d || 1
+    this.hit(p,source.owner,(p.x-source.x)/length,(p.z-source.z)/length)
   }
   hit(p,killer,dx,dz) {
     if(!p.alive || p.grace>0 || p.dash>0) return
@@ -241,10 +243,10 @@ export class Match {
     p.alive=false
     for(const q of this.players) if(q.borrowed && (q===p || q.borrowed.id===p.id)) checkLoan(this,q)
     if(killer>=0 && killer!==p.id) this.kills[killer]++
-    this.emit('out',p,{killer,dx,dz})
+    this.emit('out',p,{dx,dz})
   }
   dash(p,dx,dz) {
-    p.dashCD=p.dashDuration=p.power.haste?.59:DASH
+    p.dashCD=p.dashDuration=p.power.haste?.59:1.02
     if(p.burned>0 && ++p.fireDashes===2) p.burned=0
     p.cold=p.cut=p.idle=0
     if(p.power.decoy && !p.usedDecoy) {
@@ -374,9 +376,10 @@ export class Match {
       p.fire=2.4-.54*level+Math.random()*.94
       return {x:0,z:0,[action]:true}
     }
+    const count=hands(p)
     const danger=this.blocks.barrels.find(b=>b.fuse && dist2(p,b)<(BLAST+.5)**2)
     if(level && !p.fake && danger && danger.owner!==p.id && p.cutCD<=0 && p.stun<=0 && p.dash<=0 &&
-      dist2(p,danger)<(hands(p)?2.7:1.75)**2 && clearPath(p,danger.x,danger.z,this.blocks,.02,danger)) {
+      dist2(p,danger)<(count?2.7:1.75)**2 && clearPath(p,danger.x,danger.z,this.blocks,.02,danger)) {
       const aim=Math.atan2(danger.z-p.z,danger.x-p.x)
       p.walk=empty
       return {...empty,cut:true,aim:[Math.cos(aim),Math.sin(aim)]}
@@ -398,9 +401,9 @@ export class Match {
       }
     }
     if(target && this.arena.kind==='dock' && !this.gatesUntil && p.x*target.x<0 &&
-       !p.fake && hands(p) && !drill && p.fire<=0 && Math.abs(p.x)>9) {
+       !p.fake && count && !drill && p.fire<=0 && Math.abs(p.x)>9) {
       const bell=this.blocks.all.find(b=>b.type===BELL && b.x*p.x>0)
-      if(dist(p,bell)<9 && clearPath(p,bell.x,bell.z,this.blocks,.3,bell)) target=bell
+      if(dist2(p,bell)<9**2 && clearPath(p,bell.x,bell.z,this.blocks,.3,bell)) target=bell
     }
     const q=target||this.zone, d=dist(p,q)
     const lead=d/18*(.1+.27*level)
@@ -408,17 +411,13 @@ export class Match {
     if(Math.random()<.085) p.side*=-1
     const face=headingTo(p,dx,dz)+(q.type===BELL?0:(.28-.087*level)*(Math.random()*2-1))
     const input={aim:[Math.cos(face),Math.sin(face)]}
-    const heading=Math.atan2(q.z-p.z,q.x-p.x)
-    let angle=heading+p.side*(d<3?2.1:d<7?1.17:.38)
     let goal=q
-    const drop=this.drop
-    if(drop && !p.fake && d>2.6 && !p.power[drop.type] && drop.type!=='reverse' && dist(drop,p)<5.5+level) {
-      goal=drop
-    }
     if(!p.fake) {
+      const drop=this.drop
+      if(drop && d>2.6 && !p.power[drop.type] && drop.type!=='reverse' && dist2(drop,p)<(5.5+level)**2) goal=drop
       let nearest=(5+level)**2
       for(const b of this.rings) {
-        if(b.gone || b.phase!=='ground' || !canTake(p,b) || (b.id===p.id && !locked(this,b) && !hands(p))) continue
+        if(b.gone || b.phase!=='ground' || !canTake(p,b) || (b.id===p.id && !locked(this,b) && !count)) continue
         const d2=dist2(p,b)
         if(d2<nearest) {nearest=d2;goal=b}
       }
@@ -441,13 +440,12 @@ export class Match {
       goal={x:p.x,z:(p.z<0?-1:1)*3}
       if(!train.warning && !p.power.warp) input.dash=true
     }
-    if(goal!==q) angle=Math.atan2(goal.z-p.z,goal.x-p.x)
-    if(!p.power.phase && !clearPath(p,goal.x,goal.z,this.blocks,R)) angle=detour(p,goal,this.blocks)
+    let angle
     for(const b of this.rings) {
       if(!flying(this,b) || b.owner===p.id || dist2(p,b)>3.5**2 || (p.x-b.x)*b.vx+(p.z-b.z)*b.vz<=0) continue
       if(Math.random()<.12+level*.17) {
         const a=Math.atan2(b.z-p.z,b.x-p.x)
-        if(!p.fake && hands(p) && p.cutCD<=0 && Math.random()<.35+level*.19) {
+        if(!p.fake && count && p.cutCD<=0 && Math.random()<.35+level*.19) {
           input.cut=true
           input.aim=[Math.cos(a),Math.sin(a)]
         } else {
@@ -458,9 +456,9 @@ export class Match {
       }
     }
     if(!p.fake && !sidestep && !input.cut && !input.dash) {
-      const b=p.thrown && firstBlade(this,p)
+      const b=firstBlade(this,p)
       const guide=target && mindBlade(this,p)
-      if(b && b.phase==='ground' && !locked(this,b) && !hands(p)) input.throw=true
+      if(b && b.phase==='ground' && !locked(this,b) && !count) input.throw=true
       else if(p.power.warp && canTeleport(this,b) && b.age>.23 && warpHits(b,q)) input.dash=true
       else if(guide && guide.age<1.57) {
         const a=Math.atan2(q.z-guide.z,q.x-guide.x)
@@ -471,7 +469,7 @@ export class Match {
       else if(target && p.fire<=0 && p.stun<=0 && p.dash<=0 && p.cutCD<=0 && d<12+level &&
         (drill || clearPath(p,q.x,q.z,this.blocks,.23,null,true))) {
         if(d<2.2) p.windup='cut'
-        else if(hands(p) && (!p.power.blast || p.borrowed || d>blastRadius(p)+1) &&
+        else if(count && (!p.power.blast || p.borrowed || d>blastRadius(p)+1) &&
           !crossesGrid(this,p.x,p.z,q.x,q.z)) p.windup='throw'
         if(p.windup) {
           p.think=(p.windup==='cut'?.32:.49)-.1*level
@@ -485,8 +483,16 @@ export class Match {
       return empty
     }
     if(danger) angle=Math.atan2(p.z-danger.z,p.x-danger.x)
+    else if(angle===undefined) {
+      if(!p.power.phase && !clearPath(p,goal.x,goal.z,this.blocks,R)) angle=detour(p,goal,this.blocks)
+      else {
+        angle=Math.atan2(goal.z-p.z,goal.x-p.x)
+        if(goal===q) angle+=p.side*(d<3?2.1:d<7?1.17:.38)
+      }
+    }
     for(const offset of [0,.63,-.63,1.25,-1.25,1.8,-1.8,Math.PI]) {
-      const a=angle+offset*p.side,x=p.x+Math.cos(a)*1.29,z=p.z+Math.sin(a)*1.29
+      const a=angle+offset*p.side,ux=Math.cos(a),uz=Math.sin(a)
+      const x=p.x+ux*1.29,z=p.z+uz*1.29
       if(Math.abs(x)>=W-R || Math.abs(z)>=D-R) continue
       if(!(input.dash && p.power.phase) && inside(x,z,this.blocks,R)) continue
       if(this.arena.portals.some((entry,i,pair)=>entry!==p.tile &&
@@ -494,7 +500,7 @@ export class Match {
       if(!escape && this.field.near(x,z).some(f=>Math.abs(x-f.x)<.76 && Math.abs(z-f.z)<.76)) continue
       if(!escape && this.arena.kind==='vent' && this.arena.pads.some(([u,v],i)=>
         (x-u)**2+(z-v)**2<3 && ventPhase(this.time,i)>-1)) continue
-      p.walk={x:Math.cos(a),z:Math.sin(a)}
+      p.walk={x:ux,z:uz}
       break
     }
     if(input.hold) p.walk={...p.walk,hold:true,steer:input.steer}

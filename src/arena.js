@@ -7,6 +7,7 @@ export function wet(x,z) {
   return ((x-u)/1.55)**2+((z-v)/1.06)**2<=1
 }
 export const BOX=1, PEPPER=2, SODA=3, GATE=4, BELL=5, SLAB=6
+export const isWall=b=>!b.type || b.type===GATE || b.type===SLAB
 export const gateSpan=8.84
 export const BELT=12, BEAM=4.9, GRAVITY=5.35
 const box=(x,z)=>[x,z,1.36,1.36,BOX]
@@ -163,7 +164,7 @@ export function clearPath(p,x,z,blocks,r,ignore,solidOnly=false) {
   const left=Math.min(x,p.x)-r,right=Math.max(x,p.x)+r
   const top=Math.min(z,p.z)-r,bottom=Math.max(z,p.z)+r
   for(const b of blocks.all) {
-    if(b.open || b===ignore || (solidOnly && b.type && b.type!==GATE && b.type!==SLAB)) continue
+    if(b.open || b===ignore || (solidOnly && !isWall(b))) continue
     if(b.x+b.hw<=left || b.x-b.hw>=right || b.z+b.hd<=top || b.z-b.hd>=bottom) continue
     const ux=b.hw+r, uz=b.hd+r
     const t1=dx?(b.x-ux-p.x)/dx:0,t2=dx?(b.x+ux-p.x)/dx:1

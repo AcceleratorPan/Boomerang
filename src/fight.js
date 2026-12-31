@@ -29,8 +29,8 @@ const bubble=new T.ShaderMaterial({
     }`,
   transparent:true,depthWrite:false
 })
-function disc(parent,material,y,scale) {
-  const r=mesh(parent,ringGeo,material,0,y,0)
+function disc(parent,material,y,scale,geometry=ringGeo) {
+  const r=mesh(parent,geometry,material,0,y,0)
   r.rotation.x=-pi/2
   r.scale.setScalar(scale)
   return r
@@ -39,8 +39,7 @@ function projectile(parent) {
   const body=group(parent)
   const model=blade(body,0,true)
   const shade=shadow(body,0,0,1.56,.827,.54)
-  const warning=disc(body,flat(0xff673f),.103,1)
-  warning.geometry=warningGeo
+  const warning=disc(body,flat(0xff673f),.103,1,warningGeo)
   const glow=disc(body,flat(0x65edff,.77),.084,1.03)
   const geo=new T.BufferGeometry()
   const positions=new T.BufferAttribute(new Float32Array(16*6),3).setUsage(T.DynamicDrawUsage)
@@ -85,8 +84,8 @@ function projectile(parent) {
       warning.material.opacity=.4+.54*Math.abs(Math.sin(12*b.age+b.age*b.age*11))
     }
     const vx=fall?b.vx:b.motionX,vz=fall?b.vz:b.motionZ
-    const speed=Math.hypot(vx,vz)
-    trail.visible=!ground && b.phase!=='fuse' && speed>.19
+    const speed=ground || b.phase==='fuse'?0:Math.hypot(vx,vz)
+    trail.visible=speed>.19
     if(!trail.visible) {key=null;return}
     if(key!==b || b.crossed) {key=b;n=0;b.crossed=false}
     material.color.set(b.power.fire?'#ff8014':b.power.ice?'#81f4ff':b.power.drill?'#fff0a7':b.guided?'#b281ff':b.boost?'#49fffc':color)
@@ -120,8 +119,7 @@ function fighter(parent,kind) {
   shadow(feet,.21,-.115,2.625,1.827,.58)
   disc(feet,flat(0xffffff,.86),.034,.951)
   const rim=disc(feet,flat(color),.041,.914)
-  const moon=disc(body,flat(0xffdb41),.527,1.32)
-  moon.geometry=warningGeo
+  const moon=disc(body,flat(0xffdb41),.527,1.32,warningGeo)
   const aim=group(feet)
   mesh(aim,pointerGeo,flat(color),0,.093,1.278).rotation.x=pi/2
   const dots=group(aim)
@@ -140,7 +138,7 @@ function fighter(parent,kind) {
   steel.rotation.set(-1.22,0,pi/2)
   steel.scale.setScalar(.432)
   orb(grip,0xffedc7,0,.029,.433,.099,.101,.117)
-  const shell=orb(body,bubble,0,.899,0,1.19,1.19,1.19)
+  const shell=orb(body,bubble,0,.899,0,1.19)
   const frozen=mesh(body,iceGeo,iceShell,0,.981,0)
   return {body,toy,left,rim,moon,aim,dots,cut,sweep,splash,grip,steel,shell,frozen,bladeGeo:toy.held.children[0].geometry}
 }
@@ -216,7 +214,7 @@ function animate(f,p,t,human,winner,borrowed) {
   const speed=Math.min(1,Math.hypot(p.vx,p.vz)/5.5)
   const stride=speed*Math.sin(phase),hop=Math.abs(stride)*.152
   const angle=Math.atan2(p.ax,p.az)
-  const swipe=p.cut>0?1-p.cut/CUT:0
+  const swipe=p.cut>0?1-p.cut/CUT:0,swing=swipe && Math.sin(pi*swipe)
   const dash=p.dash>0 && p.air<=0
   toy.root.position.y=height(p)
   const spin=p.air>0?tau*(1-p.air/JUMP)*Math.sign(p.vx||1):0
@@ -226,7 +224,7 @@ function animate(f,p,t,human,winner,borrowed) {
     f.moon.position.y=.484+.195*Math.sin(t*6)
     f.moon.material.opacity=Math.min(1,p.guard*3)
   }
-  const flick=Math.max(0,p.throwing)/.19
+  const flick=p.throwing/.19
   const bob=winner?.394*Math.abs(Math.sin(t*8)):.025*Math.sin(t*4.6)+hop
   doll.position.y=.917+bob
   doll.rotation.set(-.654+p.vz*.011,-.06+p.ax*.567+Math.sin(swipe*tau)*.39,spin-p.vx*.024+stride*.081)
@@ -239,7 +237,7 @@ function animate(f,p,t,human,winner,borrowed) {
     arms[i].rotation.z=s*(winner?1.36:.101+speed*.42+Math.cos(phase)*.236*speed*s)
   }
   if(p.windup) arms[1].rotation.z=1.14
-  arms[1].rotation.x=p.windup?.61:-flick*1.93-Math.sin(swipe*pi)*1.49
+  arms[1].rotation.x=p.windup?.61:-flick*1.93-swing*1.49
   hand.rotation.z=arms[1].rotation.z
   const count=hands(p)
   left.visible=count===2
@@ -260,17 +258,15 @@ function animate(f,p,t,human,winner,borrowed) {
     cut.rotation.y=angle
     cut.scale.setScalar(reach(p))
     sweep.geometry.setDrawRange(tail*6,(head-tail)*6)
-    sweep.material.opacity=Math.sin(pi*swipe)*(p.armed?.94:.39)
-    splash.material.opacity=Math.sin(pi*swipe)*(p.armed?.82:.28)
+    sweep.material.opacity=swing*(p.armed?.94:.39)
+    splash.material.opacity=swing*(p.armed?.82:.28)
     grip.rotation.y=1.477-progress*2.954
     steel.visible=p.armed
   }
   shell.visible=!!p.power.shield
-  if(human && p.guiding && !f.range) {
-    f.range=disc(body,flat(powers.mind.color,.68),.073,MIND_RADIUS)
-    f.range.geometry=mindGeo
-  }
-  if(f.range) f.range.visible=human && p.guiding
+  const showRange=human && p.guiding
+  if(showRange) f.range??=disc(body,flat(powers.mind.color,.68),.073,MIND_RADIUS,mindGeo)
+  if(f.range) f.range.visible=showRange
   frozen.visible=p.frozen>0
   if(frozen.visible) frozen.rotation.y=t*.42
 }
@@ -304,14 +300,14 @@ export class Fight {
     this.item=mesh(this.drop,new T.PlaneGeometry(1.92,1.92),this.tokens.haste)
     shadow(this.drop,0,0,2.19,1.5,.511)
     this.halo=disc(this.drop,flat(0xffffff,.76),.076,.79)
-    this.safety=disc(this.root,flat(0xff5042,.885),.097,1)
-    this.safety.geometry=new T.RingGeometry(.98,1,120)
+    this.safety=disc(this.root,flat(0xff5042,.885),.097,1,new T.RingGeometry(.98,1,120))
     this.wall=mesh(this.root,new T.CylinderGeometry(1,1,.74,120,1,true),flat(0xff3a18,.253),0,.355,0)
   }
   start() {
     this.fx.clear()
     for(const f of this.food) {
-      for(const m of [f.spill,f.body,...f.halves.map(h=>h.bit)]) m.visible=false
+      f.spill.visible=f.body.visible=false
+      for(const h of f.halves) h.bit.visible=false
     }
     for(const mask of this.disguises) mask.visible=false
     for(const fake of this.fakes) if(fake) fake.body.visible=false
@@ -401,7 +397,7 @@ export class Fight {
       const borrowed=p.borrowed && this.food[match.players[p.borrowed.id].kind].bladeGeo
       animate(f,p,t,p.id<match.humans,match.winner===p.id,borrowed)
       if((p.dash>0 || ((p.power.haste || p.boost>0 || p.sliding) && Math.abs(p.vx)+Math.abs(p.vz)>1)) && dt>0) {
-        this.fx.pop(p,[p.dash>0?0xffffff:p.sliding || p.boost>0?0x79feff:0xffdb17],1,.225,.191+height(p))
+        this.fx.pop(p,[p.dash>0?0xffffff:p.sliding || p.boost>0?0x79feff:0xffdb17],1,.225,.191+f.toy.root.position.y)
       }
     }
     while(this.shown>match.rings.length) this.shots[--this.shown]()

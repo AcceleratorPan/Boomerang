@@ -28,11 +28,9 @@ export function mesh(p,geo,c,...pos) {
   m.castShadow=m.receiveShadow=!m.material.transparent
   return m
 }
-const ball=new T.SphereGeometry(1,16,12)
-const detailBall=new T.SphereGeometry(1,48,32)
-const pebble=new T.SphereGeometry(1,8,6)
+const spheres=[new T.SphereGeometry(1,8,6),new T.SphereGeometry(1,16,12),new T.SphereGeometry(1,48,32)]
 export function orb(p,c,x,y,z,w,h=w,d=w,quality=Math.max(w,h,d)<=.22?0:1) {
-  const m=mesh(p,[pebble,ball,detailBall][quality],c,x,y,z)
+  const m=mesh(p,spheres[quality],c,x,y,z)
   m.scale.set(w,h,d)
   return m
 }
@@ -52,7 +50,7 @@ export function torus(p,c,x,y,z,r,t,segments=36) {
 export function lathe(p,c,profile,n=48) {
   return mesh(p,new T.LatheGeometry(profile.map(([x,y])=>new T.Vector2(x,y)),n),c)
 }
-export function cutout(p,c,shape,depth,bevel=.025,small=false) {
+export function cutout(p,c,shape,depth,bevel,small=false) {
   const geo=new T.ExtrudeGeometry(shape,{depth,bevelEnabled:!!bevel,bevelThickness:bevel,bevelSize:bevel,bevelSegments:small?1:3,curveSegments:small?4:10})
   geo.translate(0,0,-depth/2)
   return mesh(p,geo,c)
@@ -121,7 +119,7 @@ export function texture(w,h,draw) {
   map.anisotropy=4
   return map
 }
-const plane=new T.PlaneGeometry(1,1)
+export const plane=new T.PlaneGeometry(1,1)
 export function ground(p,material,x,y,z,w,d) {
   const m=mesh(p,plane,material,x,y,z)
   m.rotation.x=-pi/2
@@ -142,6 +140,6 @@ export function shadeMaterial(opacity) {
   shade??=texture(96,96,drawShade)
   return new T.MeshBasicMaterial({map:shade,transparent:true,opacity,depthWrite:false})
 }
-export function shadow(p,x,z,w,d,opacity=.45,y=.018) {
+export function shadow(p,x,z,w,d,opacity,y=.018) {
   return ground(p,shadeMaterial(opacity),x,y,z,w,d)
 }

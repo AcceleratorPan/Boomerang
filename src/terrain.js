@@ -1,4 +1,4 @@
-import {W,D,R,BOX,PEPPER,SODA,GATE,BELL,SLAB,BELT,BEAM,PORTAL_RADIUS,dist,dist2,inside,landingDistance,clearPath} from './arena.js'
+import {W,D,R,BOX,PEPPER,SODA,GATE,BELL,BELT,BEAM,PORTAL_RADIUS,dist,dist2,isWall,inside,landingDistance,clearPath} from './arena.js'
 
 export const BLAST=3.65, SPLASH=4.55, JUMP=.52
 export const height=p=>p.air>0?10.4*p.air*(JUMP-p.air)/(JUMP*JUMP):0
@@ -55,7 +55,7 @@ export function douse(g,b) {
   }
 }
 export function strike(g,b,owner,chain=false) {
-  if(!b || b.open || !b.type || b.type===GATE || b.type===SLAB) return
+  if(!b || b.open || isWall(b)) return
   if(b.type===BELL) {
     if(g.gatesUntil>g.time) return
     g.gatesUntil=g.time+6
@@ -154,9 +154,7 @@ export function stepProps(g,dt) {
     g.moveEffects.push(()=>{
       for(const p of g.actors) {
         const d=dist(p,b)
-        if(d<BLAST && clearPath(b,p.x,p.z,g.blocks,0,null,true)) {
-          g.hit(p,b.owner,(p.x-b.x)/(d||1),(p.z-b.z)/(d||1))
-        }
+        if(d<BLAST && clearPath(b,p.x,p.z,g.blocks,0,null,true)) g.hitFrom(p,b,d)
       }
       blastProps(g,b,BLAST,b.owner)
     })
@@ -165,7 +163,7 @@ export function stepProps(g,dt) {
 export function cutProps(g,p,reach) {
   const dash=p.dash>0
   for(const b of dash || p.armed?g.blocks.all:g.blocks.barrels) {
-    if(!b.type || b.open || b.type===GATE || b.type===SLAB) continue
+    if(b.open || isWall(b)) continue
     const dx=b.x-p.x,dz=b.z-p.z
     if(dash) {
       if(b.type===BOX && Math.abs(dx)<b.hw+.53 && Math.abs(dz)<b.hd+.53) strike(g,b,p.id)

@@ -16,12 +16,13 @@ const config={humans:1,picks:[0,1],difficulty:0,island:-1,pool:types.slice()}
 const botCounts={1:islands.map(()=>1),2:islands.map(()=>0)}
 const levels=['轻松','标准','高手']
 let screen='home', phase='', game, menu, muted=false, countdown=0, endTime=0
-let last=0, clock=0, bank=0, banner='', helpFrom, itemsFrom, roundLabel
+let last=0, clock=0, bank=0, banner='', roundLabel
 const step=1/120
 music.volume=.31
 function listen() {
-  enableCues(!muted && !document.hidden)
-  if(!muted && music.paused && !document.hidden) music.play().catch(()=>{})
+  const enabled=!muted && !document.hidden
+  enableCues(enabled)
+  if(enabled && music.paused) music.play().catch(()=>{})
 }
 function tool(id,symbol,label) {
   const el=$(id)
@@ -160,27 +161,30 @@ $('bots').onclick=()=>{
     }
     return '<div class="count-row" data-map="'+index+'"><b>'+name+'</b>'+choices+'<small></small></div>'
   }
-  const rows=island<0?row('统一设置',-1)+islands.map((m,i)=>row(m.name,i)).join(''):row(islands[island].name,island)
+  const choices=island<0?row('统一设置',-1)+islands.map((m,i)=>row(m.name,i)).join(''):row(islands[island].name,island)
   openMenu('bots','电脑人数',
     '<p class="rule">真人 '+humans+' 人，和电脑合计最多 '+MAX_PLAYERS+' 人。</p>'+
-    '<div class="counts">'+rows+'</div><button id="done" class="action primary">完成</button>')
-  const refresh=()=>{
-    for(const el of document.querySelectorAll('.count-row')) {
-      const i=Number(el.dataset.map)
-      const n=computerCount(i)
-      el.querySelector('small').textContent=n===null?'各关不同':'共 '+(n+humans)+' 人'
-      for(const button of el.querySelectorAll('button')) button.setAttribute('aria-pressed',Number(button.value)===n)
-    }
-    settings()
+    '<div class="counts">'+choices+'</div><button id="done" class="action primary">完成</button>')
+  const rows=$('panel').querySelectorAll('.count-row')
+  const refresh=el=>{
+    const n=computerCount(Number(el.dataset.map))
+    el.querySelector('small').textContent=n===null?'各关不同':'共 '+(n+humans)+' 人'
+    for(const button of el.querySelectorAll('button')) button.setAttribute('aria-pressed',Number(button.value)===n)
   }
-  for(const button of document.querySelectorAll('.count-row button')) button.onclick=()=>{
-    const i=Number(button.parentElement.dataset.map), n=Number(button.value)
-    if(i<0) counts.fill(n)
-    else counts[i]=n
-    refresh()
+  rows.forEach(refresh)
+  $('panel').querySelector('.counts').onclick=({target})=>{
+    if(target.tagName!=='BUTTON') return
+    const el=target.parentElement,i=Number(el.dataset.map),n=Number(target.value)
+    if(i<0) {
+      counts.fill(n)
+      rows.forEach(refresh)
+    } else {
+      counts[i]=n
+      refresh(el)
+      if(island<0) refresh(rows[0])
+    }
   }
   $('done').onclick=closeMenu
-  refresh()
 }
 
 function powerIcon(type) {
@@ -188,28 +192,27 @@ function powerIcon(type) {
   return '<i class="token" style="--tone:'+p.color+'" title="'+p.name+'" aria-label="'+p.name+'"><svg viewBox="0 0 24 24"><path d="'+p.path+'"/></svg></i>'
 }
 function items(edit) {
-  itemsFrom=menu
   const cells=types.map(k=>
     '<button class="entry" value="'+k+'" aria-pressed="'+config.pool.includes(k)+'" '+(edit?'':'disabled')+'>'+
     powerIcon(k)+'<span><b>'+powers[k].name+'</b>'+powers[k].tip+'</span></button>').join('')
-  const all=edit?'<button id="all" class="setting"></button>':''
-  openMenu('items',edit?'选择场上道具':'道具图鉴',
+  const toggle=edit?'<button id="all" class="setting"></button>':''
+  openMenu(edit?'items':'guide',edit?'选择场上道具':'道具图鉴',
     '<p class="rule">场上一次只出现一件道具，拾取或消失后间隔 12 秒。能力跨回合保留，最多三件，满时替换最早拾取的一件。冰火互相替换。</p>'+
-    '<div class="catalog">'+cells+'</div><div class="options">'+all+'<button class="action primary" id="done">完成</button></div>')
+    '<div class="catalog">'+cells+'</div><div class="options">'+toggle+'<button class="action primary" id="done">完成</button></div>')
   if(edit) {
-    const refresh=()=>{
-      for(const el of document.querySelectorAll('.entry')) el.setAttribute('aria-pressed',config.pool.includes(el.value))
-      $('all').textContent=config.pool.length===types.length?'全部关闭':'全部开启'
-      settings()
-    }
-    $('all').onclick=()=>{
-      config.pool=config.pool.length===types.length?[]:types.slice()
+    const entries=$('panel').querySelectorAll('.entry'),all=$('all')
+    const refresh=()=>{all.textContent=config.pool.length===types.length?'全部关闭':'全部开启'}
+    all.onclick=()=>{
+      const enable=config.pool.length!==types.length
+      config.pool=enable?types.slice():[]
+      for(const el of entries) el.setAttribute('aria-pressed',enable)
       refresh()
     }
-    for(const el of document.querySelectorAll('.entry')) el.onclick=()=>{
-      const k=el.value
-      if(config.pool.includes(k)) config.pool=config.pool.filter(x=>x!==k)
-      else config.pool.push(k)
+    for(const el of entries) el.onclick=()=>{
+      const i=config.pool.indexOf(el.value)
+      if(i<0) config.pool.push(el.value)
+      else config.pool.splice(i,1)
+      el.setAttribute('aria-pressed',i<0)
       refresh()
     }
     refresh()
@@ -234,7 +237,7 @@ function scoreboard() {
   const players=game.players
   const mid=players.length===3?game.humans:players.length/2
   hud.innerHTML='<div class="side">'+players.slice(0,mid).map(badge).join('')+'</div>'+
-    '<div class="round-no">第 '+game.round+' / '+ROUNDS+' 轮<small>'+islands[game.map].name+'</small></div>'+
+    '<div class="round-no">第 '+game.round+' / '+ROUNDS+' 轮<small>'+game.arena.name+'</small></div>'+
     '<div class="side">'+players.slice(mid).map(badge).join('')+'</div>'
   roundLabel=hud.querySelector('.round-no small')
   markers.innerHTML=players.slice(0,game.humans).map(p=>
@@ -274,25 +277,20 @@ function call(p,label,height=2.31) {
   $('calls').append(el)
   el.onanimationend=()=>el.remove()
 }
+const calls={
+  hurt:'-1',parry:'弹反！',clash:'拼刀！',steal:'抢到镖！',shield:'破盾！',shove:'推开！',
+  thaw:'破冰！',bell:'开闸 6 秒！',heat:'镖上带火！',signal:'列车进站！'
+}
 function event(name,p,data) {
   cue(name,p.x)
   stage.fight.event(name,p,data)
   if(name==='shield' || name==='get') score(p,true)
   else if(name==='out' || name==='hurt' || name==='heal') score(p)
   if(name==='get') call(p,powers[data.type].name)
-  else if(name==='hurt') call(p,'-1')
-  else if(name==='parry') call(p,'弹反！')
-  else if(name==='clash') call(p,'拼刀！')
-  else if(name==='steal') call(p,'抢到镖！')
-  else if(name==='shield') call(p,'破盾！')
-  else if(name==='shove') call(p,'推开！')
   else if(name==='bat' && data) call(p,'还给你！')
-  else if(name==='thaw') call(p,'破冰！')
-  else if(name==='bell') call(p,'开闸 6 秒！')
-  else if(name==='heat') call(p,'镖上带火！')
   else if(name==='heal') call(p,'+1 ♥',6.4)
   else if(name==='guard') call(p,'月印护身',6.4)
-  else if(name==='signal') call(p,'列车进站！')
+  else if(calls[name]) call(p,calls[name])
 }
 function throwHint(p,shot,blade,count) {
   if(p.borrowed) return shot+(count===2?' 双镖连投':' 投抢来的镖')+' · '+Math.ceil(loanLeft(game,p))+' 秒'
@@ -323,9 +321,9 @@ function showControls() {
   }
   const tips=[]
   for(let i=0;i<game.humans;i++){
-    const p=game.players[i],count=hands(p)
+    const p=game.players[i]
     if(!p.alive) continue
-    const blade=p.thrown && firstBlade(game,p)
+    const count=hands(p),blade=firstBlade(game,p)
     const guide=mindBlade(game,p)
     const dash=i?'/':game.humans===1?'空格':'L'
     const shot=i?',':game.humans===1?'左键 / J':'J'
@@ -412,7 +410,6 @@ function pause() {
   $('resume').focus()
 }
 function help() {
-  if(menu!=='items') helpFrom=menu
   openMenu('help','玩法说明',
     '<p class="rule">打满 '+ROUNDS+' 轮。每轮三颗心，活到最后得一星。胜场多者获胜，同分看淘汰数，仍相同则并列。</p>'+
     '<table><thead><tr><th>操作</th><th>1P</th><th>2P</th><th>手柄</th></tr></thead>'+
@@ -447,9 +444,10 @@ function results() {
   $('again').focus()
 }
 function closeMenu() {
-  if(menu==='items' && itemsFrom==='help') return help()
+  if(menu==='guide') return help()
   if(menu==='results') return home()
-  if(menu==='help' && helpFrom==='pause') return pause()
+  if(menu==='help' && screen==='play') return pause()
+  if(menu==='bots' || menu==='items') settings()
   resume()
 }
 $('help').onclick=help

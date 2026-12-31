@@ -1,3 +1,4 @@
 node_modules/
 .sound/
 .DS_Store
+/server-info

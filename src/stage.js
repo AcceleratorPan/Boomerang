@@ -37,10 +37,7 @@ function cast(parent) {
     toy.root.position.set(x,y,z)
     toy.root.scale.setScalar(s)
     const {doll,arms,legs,held}=toy
-    doll.position.y=0
-    arms[0].rotation.z=-.464
-    arms[1].rotation.z=.48
-    legs[0].rotation.set(-.916,0,-.856)
+    legs[0].rotation.x=-.916
     legs[1].rotation.set(.417,0,.52)
     if(!kind) {
       held.visible=false
@@ -48,16 +45,18 @@ function cast(parent) {
       arms[0].rotation.set(.34,-.295,-.86)
       arms[1].rotation.z=.637
     } else {
+      arms[0].rotation.z=-.464
+      arms[1].rotation.z=.48
       doll.rotation.y=kind===1?.47:-.477
       doll.rotation.z=kind===1?-.28:.32
       toy.hand.rotation.z=.14
       held.scale.setScalar(.564)
       held.position.set(.815,-.154,.26)
-      held.rotation.z=-1.344
+      held.rotation.set(.28,-.1,-1.344)
     }
   }
   const b=blade(parent)
-  b.rotation.set(-.211,.075,1.371)
+  b.rotation.set(-.211,.075,0)
   b.scale.setScalar(1.37)
   const glints=group(parent)
   for(const [x,y,r,a] of [[-2.161,-.473,.174,.38],[1.86,1.114,.196,-.31],[1.21,-1.291,.134,.19],[-1.58,1.52,.139,-.413]]) {
@@ -147,13 +146,16 @@ export class Stage {
     const scale=Math.min(.963,r*(humans===2?.586:.893))
     for(let i=0;i<2;i++) {
       const base=this.stands[i]
-      if(base.toy) base.remove(base.toy.root)
-      base.toy=null
       base.visible=humans>i
+      if(base.toy && (!base.visible || base.toy.kind!==picks[i])) {
+        base.remove(base.toy.root)
+        base.toy=null
+      }
       if(!base.visible) continue
       const x=humans===1?0:(i?1:-1)*1.034*r
       base.position.set(x,1.099,1.223)
       base.scale.setScalar(scale)
+      if(base.toy) continue
       const kind=picks[i]
       let toy=this.candidates[kind]
       if(toy) base.add(toy.root)
@@ -162,7 +164,7 @@ export class Stage {
         toy.root.scale.setScalar(1.007)
         toy.held.scale.setScalar(.535)
         toy.held.position.set(.895,-.108,.326)
-        toy.held.rotation.z=-1.24
+        toy.held.rotation.set(.28,-.1,-1.24)
         this.candidates[kind]=toy
       }
       base.toy=toy

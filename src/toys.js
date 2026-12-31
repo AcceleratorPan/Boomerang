@@ -184,15 +184,16 @@ function scarf(g,c,n) {
     [new T.Vector3(.54,.29,-.23),new T.Vector3(.92,.53,-.29),new T.Vector3(1.28,.56,-.47),new T.Vector3(1.69,.83,-.61)])
   const geo=new T.TubeGeometry(path,24,.105,10)
   const pos=geo.attributes.position
-  for(let i=0;i<pos.count;i++){
-    const pt=path.getPointAt(Math.floor(i/11)/24)
-    pos.setZ(i,(pos.getZ(i)-pt.z)*.3+pt.z)
+  const {tubularSegments,radialSegments}=geo.parameters
+  for(let row=0,i=0;row<=tubularSegments;row++) {
+    const {z}=path.getPointAt(row/tubularSegments)
+    for(let j=0;j<=radialSegments;j++,i++) pos.setZ(i,(pos.getZ(i)-z)*.3+z)
   }
   geo.computeVertexNormals()
   mesh(g,geo,c)
 }
 export function makeToy(parent,kind,small=false) {
-  const root=group(parent), doll=group(root,0,.97,0)
+  const root=group(parent), doll=group(root)
   const head=put(doll,model('food'+kind+(small && kind!==2),g=>{
     if(kind!==2) pastry(g,kind,small)
     topping(g,kind)
@@ -223,22 +224,19 @@ export function makeToy(parent,kind,small=false) {
   }
   const hand=group(doll)
   const held=blade(hand,kind,small)
-  held.scale.setScalar(.76)
-  held.rotation.set(.28,-.1,-.79)
-  held.position.set(.948,.035,.34)
   return {root,doll,eyes,arms,legs,held,hand,head,kind,tails}
 }
-export function wiggle(toy,t,phase=0) {
+export function wiggle(toy,t,phase) {
   const blink=(t+phase)%3.45
   toy.eyes.scale.y=blink<.125?.06+Math.abs(.0625-blink)*15:1
   toy.tails.forEach((s,i)=>s.rotation.z=Math.sin(t*5+i)*.077)
 }
 export function idle(toy,t) {
   wiggle(toy,t,toy.kind*.67)
-  const a=t*3.1+toy.kind
-  toy.doll.position.y=.99+Math.sin(a)*.043
-  toy.doll.scale.y=1+Math.sin(a)*.026
+  const a=t*3.1+toy.kind,s=Math.sin(a)
+  toy.doll.position.y=.99+s*.043
+  toy.doll.scale.y=1+s*.026
   toy.doll.rotation.z=Math.sin(a*.52)*.043
-  toy.arms[0].rotation.z=-.42+.18*Math.sin(a)
-  toy.hand.rotation.z=toy.arms[1].rotation.z=.17*Math.sin(a)
+  toy.arms[0].rotation.z=-.42+.18*s
+  toy.hand.rotation.z=toy.arms[1].rotation.z=.17*s
 }

@@ -1,11 +1,10 @@
 import * as T from 'three'
 import {PORTAL_RADIUS} from './arena.js'
-import {mesh,texture,pi,tau} from './clay.js'
+import {mesh,plane,texture,pi,tau} from './clay.js'
 import {powers} from './powers.js'
 import {BLAST,ventPhase,height} from './terrain.js'
 
 export const flat=(color,opacity=1)=>new T.MeshBasicMaterial({color,transparent:true,opacity,depthWrite:false,side:T.DoubleSide,forceSinglePass:true})
-const plane=new T.PlaneGeometry(1,1)
 
 // Both mouths share one draw. Only the tunnel and the orbiting glints move.
 const vortex=new T.ShaderMaterial({
@@ -159,11 +158,12 @@ export class Effects {
     this.fire.renderOrder=3
     this.ice.renderOrder=1
     this.glow.renderOrder=2
-    this.shards=batch(root,new T.BoxGeometry(.102,.2,.049),new T.MeshBasicMaterial(),124)
-    this.dots=batch(root,new T.SphereGeometry(.097,6,5),new T.MeshBasicMaterial(),124)
-    for(const m of [this.shards,this.dots,this.warnings]) m.setColorAt(0,m.material.color)
-    this.batches=[this.fire,this.ice,this.glow,this.shards,this.dots,this.warnings]
-    this.pool=Array.from({length:124},(_,i)=>({batch:i%2?this.shards:this.dots,color:new T.Color()}))
+    const perShape=62
+    const shards=batch(root,new T.BoxGeometry(.102,.2,.049),new T.MeshBasicMaterial(),perShape)
+    const dots=batch(root,new T.SphereGeometry(.097,6,5),new T.MeshBasicMaterial(),perShape)
+    for(const m of [shards,dots,this.warnings]) m.setColorAt(0,m.material.color)
+    this.batches=[this.fire,this.ice,this.glow,shards,dots,this.warnings]
+    this.pool=Array.from({length:2*perShape},(_,i)=>({batch:i%2?shards:dots,color:new T.Color()}))
     this.active=0
     this.index=0
     const wave=new T.RingGeometry(.86,1,40)
@@ -247,7 +247,8 @@ export class Effects {
       }
     }
     for(const p of match.actors) if(p.alive && p.burned>0) {
-      for(let i=0;i<3;i++) place(this.fire,p.x+(i-1)*.497,height(p)+1.56,p.z-.16,.76,1+.14*Math.sin(t*17+i),-.96)
+      const y=height(p)+1.56
+      for(let i=0;i<3;i++) place(this.fire,p.x+(i-1)*.497,y,p.z-.16,.76,1+.14*Math.sin(t*17+i),-.96)
     }
     for(const r of this.rings) if(r.visible) {
       r.material.opacity-=dt*3.63

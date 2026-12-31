@@ -1,6 +1,6 @@
 import * as T from 'three'
 import {BOX,PEPPER,SODA,GATE,BELL,SLAB,islands,gateSpan} from './arena.js'
-import {box,cylinder,orb,pi,bake,clay,shadeMaterial} from './clay.js'
+import {box,cylinder,orb,pi,bake,clay,plane,shadeMaterial} from './clay.js'
 import {batch,place} from './fx.js'
 
 const cream=0xfff4c1, ink=0x45223a
@@ -75,7 +75,7 @@ export class Props {
     for(const type of [BOX,PEPPER,SODA,GATE,BELL]) {
       this.models[type]=batch(root,propModel(type),clay,maxCount(b=>b[4]===type))
     }
-    this.shades=batch(root,new T.PlaneGeometry(1,1),shadeMaterial(.65),maxCount(b=>b[4]))
+    this.shades=batch(root,plane,shadeMaterial(.65),maxCount(b=>b[4]))
     this.batches=[...this.models.slice(1),this.shades]
   }
   draw(match) {

@@ -14,16 +14,17 @@ export const canTake=(p,b)=>p.id===b.id || (!p.borrowed && ownHands(p)<2)
 export const loanLeft=(g,p)=>p.borrowed.until-g.time-1e-10
 export const locked=(g,b)=>b.phase==='fall' || (b.phase==='ground' && g.time<b.unlock)
 export const blastRadius=b=>b.power.ice?3.91:2.79
-export const firstBlade=(g,p)=>g.rings.find(b=>b.id===p.id && b.owner===p.id && !b.gone)
+const ownBlade=(b,p)=>!b.gone && b.id===p.id && b.owner===p.id
+export const firstBlade=(g,p)=>p.thrown && g.rings.find(b=>ownBlade(b,p))
 // Ignore residual recoil at the edge. Movement itself is clamped to the exact radius.
 const inRange=(b,p)=>dist2(b,p)<=MIND_RADIUS**2+1e-6
-export const mindBlade=(g,p)=>p.power.mind && g.rings.find(b=>b.id===p.id && b.owner===p.id &&
-  !b.gone && b.phase==='out' && b.power.mind && inRange(b,p))
+const guidable=(b,p)=>b.phase==='out' && b.power.mind && inRange(b,p)
+export const mindBlade=(g,p)=>p.power.mind && p.thrown && g.rings.find(b=>ownBlade(b,p) && guidable(b,p))
 export const canTeleport=(g,b)=>!!b && b.phase!=='fall' && Math.abs(b.x)<=W-R && Math.abs(b.z)<=D-R &&
   !inside(b.x,b.z,g.blocks,.51)
 export const warpHits=(b,q)=>q.grace<=0 && q.dash<=0 && dist2(b,q)<(2*R)**2
-export const canRecall=(g,p,b)=>!b.gone && b.id===p.id && b.owner===p.id && b.age>=.095 &&
-  b.phase!=='fast' && !locked(g,b) && !b.power.blast && !(b.power.mind && p.guiding && b.phase==='out' && inRange(b,p))
+export const canRecall=(g,p,b)=>ownBlade(b,p) && b.age>=.095 && b.phase!=='fast' &&
+  !locked(g,b) && !b.power.blast && !(p.guiding && guidable(b,p))
 export function headingTo(p,dx,dz) {
   const seconds=Math.min(RANGE_TIME,Math.hypot(dx,dz)/speed(p))
   return Math.atan2(dz,dx)-p.side*(Math.asin(seconds*TURN*.5)+TURN/240)
@@ -92,8 +93,7 @@ export function teleport(g,p) {
   g.moveEffects.push(()=>{
     for(const q of g.actors) {
       if(q===p || q.source===p.id || !q.alive || !warpHits(b,q)) continue
-      const d=dist(b,q)||1
-      g.hit(q,p.id,(q.x-b.x)/d,(q.z-b.z)/d)
+      g.hitFrom(q,b)
     }
   })
   g.emit('warp',p)
@@ -123,7 +123,7 @@ function explode(g,b,direct) {
     const d=dist(p,b)
     if(d>radius) continue
     if(b.power.ice && p!==direct) g.freeze(p)
-    else g.hit(p,b.owner,(p.x-b.x)/(d||1),(p.z-b.z)/(d||1))
+    else g.hitFrom(p,b,d)
   }
   b.exploded=true
   recover(g,b)
@@ -162,10 +162,10 @@ function drop(g,b) {
 function nearestPicker(g,b,claims) {
   let closest,best=1.06**2
   for(const p of g.players) {
-    if(!p.alive || p.air>0 || p.frozen>0 || !canTake(p,b)) continue
-    if(p.id!==b.id && claims?.[p.id]) continue
+    if(!p.alive || p.air>0 || p.frozen>0) continue
     const d=dist2(p,b)
-    if(d>=best || !clearPath(p,b.x,b.z,g.blocks,0)) continue
+    if(d>=best || !canTake(p,b) || (p.id!==b.id && claims?.[p.id])) continue
+    if(!clearPath(p,b.x,b.z,g.blocks,0)) continue
     best=d
     closest=p
   }
@@ -183,9 +183,8 @@ function knock(b,vx,vz) {
 }
 const active=(g,b)=>!b.gone && g.players[b.id].alive && (b.owner===b.id || g.players[b.owner].alive) &&
   (!b.borrower || b.borrower.alive)
-export function flying(g,b) {
-  return active(g,b) && !b.drilling && (b.phase==='out' || (!b.borrower && (b.phase==='back' || b.phase==='fast')))
-}
+const inFlight=b=>!b.drilling && (b.phase==='out' || (!b.borrower && (b.phase==='back' || b.phase==='fast')))
+export const flying=(g,b)=>inFlight(b) && active(g,b)
 function clashes(g,count) {
   for(let i=0;i<count-1;i++) {
     const a=g.rings[i]
@@ -193,7 +192,7 @@ function clashes(g,count) {
     for(let j=i+1;j<count;j++) {
       const b=g.rings[j]
       if(a.owner===b.owner || (a.volley===b.volley && !a.borrower && !b.borrower)) continue
-      if(!flying(g,b) || dist2(a,b)>(a.radius+b.radius)**2) continue
+      if(dist2(a,b)>(a.radius+b.radius)**2 || !flying(g,b)) continue
       if(!clearPath(a,b.x,b.z,g.blocks,0)) continue
       let dx=a.x-b.x,dz=a.z-b.z
       if(!dx && !dz) {dx=b.vx-a.vx;dz=b.vz-a.vz}
@@ -307,7 +306,7 @@ function flight(g,b,p,dt) {
   const dx=(warped?entryX:b.x)-x,dz=(warped?entryZ:b.z)-z
   b.motionX=dx/dt
   b.motionZ=dz/dt
-  if((b.power.fire || b.power.ice) && !b.power.blast && flying(g,b) && dist2(b,shooter)>1.36**2) {
+  if((b.power.fire || b.power.ice) && !b.power.blast && inFlight(b) && dist2(b,shooter)>1.36**2) {
     b.mark-=Math.hypot(dx,dz)
     if(b.mark<=0) {
       g.patch(b.x,b.z,b.power.fire?'fire':'ice',b.owner)
@@ -316,7 +315,6 @@ function flight(g,b,p,dt) {
   }
 }
 function fly(g,b,dt) {
-  const home=g.players[b.id]
   b.age+=dt
   if(b.phase==='ground') return
   if(b.phase==='fall') {
@@ -330,7 +328,7 @@ function fly(g,b,dt) {
   }
   b.flight+=dt
   if(b.power.blast && b.age>=.917) return explode(g,b)
-  flight(g,b,home,dt)
+  flight(g,b,g.players[b.id],dt)
   if(b.borrower && b.phase!=='out') b.owner=b.id
 }
 function resolveContact(g,b,p,guard,parry) {
@@ -363,18 +361,16 @@ function resolveContact(g,b,p,guard,parry) {
   if(b.borrower) b.owner=b.id
 }
 function contact(g,b) {
-  const home=g.players[b.id]
-  if(b.phase==='ground' || b.phase==='fall') return
   const catchAge=b.phase==='out'?b.age-b.launchAge:b.age
-  if(!b.power.blast && catchAge>.12 && b.owner===b.id && !b.guided && dist2(home,b)<.82**2) return recover(g,b)
-  if(!flying(g,b)) return
+  if(!b.power.blast && catchAge>.12 && b.owner===b.id && !b.guided && dist2(g.players[b.id],b)<.82**2) return recover(g,b)
+  if(!inFlight(b)) return
   const parry2=(b.radius+1.23)**2,hit2=(b.radius+R)**2
   let contacts
   for(const p of g.actors) {
     if(!p.alive || b.owner===p.id || b.owner===p.source || p.grace>0 || p.dash>0) continue
     const dx=b.x-p.x,dz=b.z-p.z,d2=dx*dx+dz*dz
     if(d2>parry2 || (d2>=hit2 && p.cut<=0)) continue
-    if(!contacts) contacts=[]
+    contacts??=[]
     contacts.push({p,d2,dx,dz})
   }
   if(contacts) {
@@ -402,7 +398,7 @@ export function moveBlades(g,dt) {
   if(count>1) clashes(g,count)
   for(let i=0;i<count;i++) {
     const b=g.rings[i]
-    if(active(g,b)) contact(g,b)
+    if(b.phase!=='ground' && b.phase!=='fall' && active(g,b)) contact(g,b)
   }
   let live=0,firstDrop
   for(let i=0;i<g.rings.length;i++) {
@@ -415,32 +411,34 @@ export function moveBlades(g,dt) {
     if(live<i) g.rings[live]=b
     live++
   }
-  if(firstDrop!==undefined) {
-    const end=live
-    // A personal pickup can fill a hand and invalidate an earlier steal, even via a returned loan.
-    let claims
-    do {
-      if(claims) claims.length=0
-      for(let i=firstDrop;i<end;i++) {
-        const b=g.rings[i]
-        if(b.gone || b.phase!=='ground') continue
-        const p=nearestPicker(g,b,claims)
-        if(!p) continue
-        if(p.id===b.id) recover(g,b)
-        else (claims??=[])[p.id]=b
-      }
-    } while(claims?.some((b,id)=>!canTake(g.players[id],b)))
-    claims?.forEach((b,id)=>{
-      b.gone=true
-      b.until=g.time+LOAN
-      g.players[id].borrowed=b
-      g.emit('steal',g.players[id])
-    })
-    live=firstDrop
-    for(let i=firstDrop;i<end;i++) {
-      const b=g.rings[i]
-      if(!b.gone) g.rings[live++]=b
-    }
-  }
   if(live<g.rings.length) g.rings.length=live
+  if(firstDrop===undefined) return
+
+  // A personal pickup can fill a hand and invalidate an earlier steal, even via a returned loan.
+  let claims,picked=false
+  do {
+    if(claims) claims.length=0
+    for(let i=firstDrop;i<live;i++) {
+      const b=g.rings[i]
+      if(b.gone || b.phase!=='ground') continue
+      const p=nearestPicker(g,b,claims)
+      if(!p) continue
+      picked=true
+      if(p.id===b.id) recover(g,b)
+      else (claims??=[])[p.id]=b
+    }
+  } while(claims?.some((b,id)=>!canTake(g.players[id],b)))
+  if(!picked) return
+  claims?.forEach((b,id)=>{
+    b.gone=true
+    b.until=g.time+LOAN
+    g.players[id].borrowed=b
+    g.emit('steal',g.players[id])
+  })
+  let kept=firstDrop
+  for(let i=firstDrop;i<live;i++) {
+    const b=g.rings[i]
+    if(!b.gone) g.rings[kept++]=b
+  }
+  g.rings.length=kept
 }

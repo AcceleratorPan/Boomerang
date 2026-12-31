@@ -4,14 +4,14 @@ import {seed,tau} from './clay.js'
 // Short, non-looping impact sounds. Generate the samples once, outside the fight.
 const sin=cycles=>Math.sin(tau*cycles)
 const sounds={
-  wood:[.21,(t,n,low)=>.66*n+.46*sin(167*t)+.27*sin(427*t)],
+  wood:[.21,(t,n)=>.66*n+.46*sin(167*t)+.27*sin(427*t)],
   blast:[.58,(t,n,low)=>2.3*low+.77*sin(109*t-85*t*t)+.22*n],
   fuse:[.32,(t,n)=>n*(.28+.22*sin(33*t))],
   splash:[.41,(t,n,low)=>.47*n+.49*low+.52*sin(162*t+1740*t*t)*sin(11*t)],
   bell:[.72,t=>.65*sin(832*t)+.35*sin(2152*t)+.15*sin(3505*t)],
   portal:[.36,t=>.63*sin(845*t-1860*t*t+2785*t*t*t)*sin(8*t)],
   jump:[.28,t=>.56*sin(183*t+1430*t*t+sin(19*t)*.38)],
-  land:[.16,(t,n,low)=>.4*low+.7*sin(137*t-323*t*t)],
+  land:[.16,(t,_,low)=>.4*low+.7*sin(137*t-323*t*t)],
   throw:[.24,(t,n,low)=>low*(1+.7*sin(31*t))+.13*n],
   cut:[.137,(t,n,low)=>.37*n+.61*low+.17*sin(680*t-1920*t*t)],
   parry:[.31,t=>.42*sin(1651*t)+.29*sin(2810*t)+.22*sin(909*t)]
