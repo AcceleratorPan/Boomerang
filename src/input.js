@@ -125,8 +125,10 @@ export function input(match,stage,pads) {
     const [left,right,up,bottom,attack,cut,dash]=actions[i]
     let x=+down.has(right)-down.has(left), z=+down.has(bottom)-down.has(up)
     let aim=null, steer=null, hold=down.has(attack) || (!i && pointers.size>0)
-    if(!i && mouse) {
-      const [mx,mz]=stage.target(mouse)
+    const cursor=!i && (mouse || (pointers.size && !x && !z &&
+      (pointers.get('mouse') || pointers.values().next().value)))
+    if(cursor) {
+      const [mx,mz]=stage.target(cursor)
       aim=aimAt(p,mx-p.x,mz-p.z)
       if(pointers.size || (hold && !x && !z)) {
         const blade=mindBlade(match,p) || match.rings.find(b=>b.phase==='out' && b.owner===p.id && (b.id===p.id || b.borrower===p))
