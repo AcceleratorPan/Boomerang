@@ -36,6 +36,7 @@ svg { width:1.12em; height:1.12em; stroke:currentColor; stroke-width:2.6; fill:n
 h1 { margin:0; width:min(34vw,49vh); line-height:0; transform:rotate(-1.7deg); filter:drop-shadow(.02rem .39rem .06rem #2c456b50) }
 h1 img { width:100% }
 .home-actions { display:grid; gap:1.04rem; width:14.16rem }
+.home-actions .copyright { text-align:center; color:var(--ink); font:500 clamp(10px,.56rem,13px)/1.45 system-ui,sans-serif; text-shadow:0 1px 3px #fff,0 0 8px #fff; text-wrap:balance }
 .action { border-radius:2.1rem; border-width:.218rem; padding:.4rem 1.53rem .56rem; min-height:3.63rem; font-size:1.398rem; letter-spacing:.065em; gap:.71rem; white-space:nowrap; box-shadow:inset 0 .19rem white,inset 0 -.35rem #f4d5af,0 .194rem var(--ink),0 .47rem .07rem #253b4c42 }
 .action svg { width:1.16em; height:1.04em }
 .action.primary { background:linear-gradient(171deg,#fff054 5%,#ffd325 53%,#ffbf0b); box-shadow:inset 0 .19rem #fff9ab,inset 0 -.35rem #f89012,0 .194rem var(--ink),0 .47rem .07rem #253b4c42 }
