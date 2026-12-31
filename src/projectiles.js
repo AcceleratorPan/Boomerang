@@ -264,8 +264,9 @@ function flight(g,b,p,dt) {
     if(fence!==undefined) {
       b.x=2*fence-b.x
       b.vx*=-1
-      bounce(g,b)
-    }
+      if(!b.guided || fence!==b.lastFence) bounce(g,b)
+      if(b.guided) b.lastFence=fence
+    } else if(b.lastFence!==undefined && crossesGrid(g,b.x-r,b.z,b.x+r,b.z)!==b.lastFence) b.lastFence=undefined
   }
   const entryX=b.x,entryZ=b.z
   let inWall=b.power.drill && inside(b.x,b.z,g.blocks,r*.51)
@@ -327,7 +328,7 @@ function fly(g,b,dt) {
   flight(g,b,home,dt)
   if(b.borrower && b.phase!=='out') b.owner=b.id
 }
-function resolveContact(g,b,{p,guard,parry}) {
+function resolveContact(g,b,p,guard,parry) {
   if(parry) {
     b.owner=p.id
     b.phase='out'
@@ -366,18 +367,19 @@ function contact(g,b) {
   for(const p of g.actors) {
     if(!p.alive || b.owner===p.id || b.owner===p.source || p.grace>0 || p.dash>0) continue
     const dx=b.x-p.x,dz=b.z-p.z,d2=dx*dx+dz*dz
-    if(d2>parry2) continue
-    const guard=p.guard>0 && d2<hit2
-    const parry=guard || (p.cut>0 && p.armed && dx*p.ax+dz*p.az>-.2 && !p.hitSet.has(b))
-    if(!parry && d2>=hit2) continue
+    if(d2>parry2 || (d2>=hit2 && p.cut<=0)) continue
     if(!contacts) contacts=[]
-    contacts.push({p,d2,guard,parry})
+    contacts.push({p,d2,dx,dz})
   }
   if(contacts) {
     if(contacts.length>1) contacts.sort((a,b)=>a.d2-b.d2 || a.p.id-b.p.id)
-    for(const hit of contacts) {
-      resolveContact(g,b,hit)
-      if(hit.parry || b.borrower || !active(g,b)) return
+    for(const {p,d2,dx,dz} of contacts) {
+      // A nearer hit can eliminate the lender and cancel the borrower's swing.
+      const guard=p.guard>0 && d2<hit2
+      const parry=guard || (p.cut>0 && p.armed && dx*p.ax+dz*p.az>-.2 && !p.hitSet.has(b))
+      if(!parry && d2>=hit2) continue
+      resolveContact(g,b,p,guard,parry)
+      if(parry || b.borrower || !active(g,b)) return
     }
   }
   if(b.phase!=='out' && b.owner!==b.id && b.flight>.8) b.owner=b.id

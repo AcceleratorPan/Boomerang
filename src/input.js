@@ -137,10 +137,11 @@ export function input(match,stage,pads) {
     if(pad) {
       const [lx,lz,rx,rz]=pad.axes
       if(lx*lx+lz*lz>.23**2) {x=lx;z=lz}
-      if(rx*rx+rz*rz>.25**2) aim=direction(rx,rz)
+      const stick=rx*rx+rz*rz>.25**2?direction(rx,rz):null
+      if(stick) aim=stick
       if(pad.hold) {
         hold=true
-        steer=direction(rx,rz)
+        steer=stick
       }
     }
     if(!aim) aim=assisted(p,match.actors,x,z)

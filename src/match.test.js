@@ -292,6 +292,26 @@ test('An expiring loan cancels a swing only if it leaves both hands empty',()=>{
     assert.equal(b.hp,spare?HEALTH-1:HEALTH)
   }
 })
+test('Eliminating the lender cancels an empty parry before the same blade reaches the borrower',()=>{
+  for(const near of [false,true]) {
+    const g=new Match({island:13,humans:3,picks:[0,1,2],pool:[]}),[b,c,a]=g.players
+    Object.assign(b,{x:-4,z:0})
+    Object.assign(a,{x:-4,z:5})
+    clash(g)
+    takeBlade(g,c,g.rings[0])
+    assert.equal(c.borrowed.id,b.id)
+    Object.assign(b,{x:0,z:0,hp:1})
+    Object.assign(c,{x:.08,z:1.09})
+    Object.assign(a,{x:-4,z:near?.545:0})
+    const h=headingTo(a,near?3.4:4,0)
+    g.step(dt,[,,{x:0,z:0,throw:true,aim:[Math.cos(h),Math.sin(h)]}])
+    advance(g,near?21:19)
+    g.step(dt,[,{x:0,z:0,cut:true,aim:[-Math.sqrt(.96),.2]}])
+    assert.ok(!b.alive && !hands(c) && !c.cut)
+    assert.equal(g.rings.at(-1).phase,'back')
+    assert.equal(c.hp,near?HEALTH-1:HEALTH)
+  }
+})
 test('A borrower eliminated earlier in the same tick cannot turn a win into a draw',()=>{
   const g=duel(),[a,b]=g.players
   g.collect(a,'extra')
@@ -1719,6 +1739,22 @@ test('Only an outbound blade reflects off an energized grid',()=>{
     g.step(dt)
     assert.equal(b.vx<0,reflect)
     assert.equal(b.bounces,Number(reflect))
+  }
+})
+test('A guided blade rebounds once per continuous contact with a live grid',()=>{
+  for(const drill of [false,true]) {
+    const g=onIsland('grid'),[a]=g.players
+    Object.assign(a,{x:0,z:0})
+    g.collect(a,'mind')
+    if(drill) g.collect(a,'drill')
+    g.step(dt,[{...steerRight,throw:true}])
+    for(let i=1;i<240;i++) g.step(dt,[steerRight])
+    const [blade]=g.rings
+    assert.equal(blade.bounces,1)
+    assert.ok(blade.x<g.arena.pads[1][0])
+    for(let i=0;i<14;i++) g.step(dt,[{...steerRight,steer:[-1,0]}])
+    for(let i=0;i<45;i++) g.step(dt,[steerRight])
+    assert.equal(blade.bounces,2)
   }
 })
 test('Temple walls alternate and wait for a player and a dropped blade to clear the slot',()=>{
