@@ -11,15 +11,17 @@ export function clearInput() {
   pointers.clear()
   clearTaps()
 }
-export function controls(canvas,command) {
+export function controls(canvas,command,modal) {
   addEventListener('keydown',e=>{
     if(e.metaKey || e.ctrlKey || e.altKey || e.key==='Tab') return
     const activate=e.code==='Enter' || e.code==='NumpadEnter' || e.code==='Space'
     if(e.code==='Escape' || (activate && e.repeat)) e.preventDefault()
     if(e.repeat || (activate && e.target.closest('button'))) return
     if(e.code==='Space' || e.code.startsWith('Arrow')) e.preventDefault()
-    if(e.code==='KeyJ') mouse=hover=null
-    if(e.code==='KeyK') mouse=null
+    if(!modal.open) {
+      if(e.code==='KeyJ') mouse=hover=null
+      if(e.code==='KeyK') mouse=null
+    }
     down.add(e.code)
     tapped.add(e.code)
     command(e.code)
@@ -84,7 +86,7 @@ export function pollPads(command,humans,inMenu) {
       const keys=actions[player]
       const action=(a,b)=>(buttons[a]?.pressed || buttons[b]?.pressed) && !last[a] && !last[b]
       const throwTap=hold && !last.hold, cut=action(2,5)
-      if((throwTap || (cut && !hold && !inMenu)) &&
+      if(!inMenu && (throwTap || (cut && !hold)) &&
         !player && !pointers.size && !down.has(keys[4])) mouse=hover=null
       if(throwTap) tapped.add(keys[4])
       if(cut) tapped.add(keys[5])

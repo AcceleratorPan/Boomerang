@@ -485,7 +485,7 @@ function command(key,pad=0) {
     if(key==='PadLeft' || key==='PadRight') choose(Math.min(config.humans-1,pad),key==='PadLeft'?-1:1)
   } else if(key==='Escape'||key==='KeyP'||key==='PadStart') pause()
 }
-controls($('stage'),command)
+controls($('stage'),command,modal)
 
 function play(dt,pads) {
   if(phase==='loading') {
