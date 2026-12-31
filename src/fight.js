@@ -84,15 +84,16 @@ function projectile(parent) {
       warning.material.color.set(b.power.ice?0x20cfff:0xff5b12)
       warning.material.opacity=.4+.54*Math.abs(Math.sin(12*b.age+b.age*b.age*11))
     }
-    const speed=Math.hypot(b.vx,b.vz)
-    trail.visible=speed>.19
+    const vx=fall?b.vx:b.motionX,vz=fall?b.vz:b.motionZ
+    const speed=Math.hypot(vx,vz)
+    trail.visible=!ground && b.phase!=='fuse' && speed>.19
     if(!trail.visible) {key=null;return}
     if(key!==b || b.crossed) {key=b;n=0;b.crossed=false}
     material.color.set(b.power.fire?'#ff8014':b.power.ice?'#81f4ff':b.power.drill?'#fff0a7':b.guided?'#b281ff':b.boost?'#49fffc':color)
     first=(first+path.length-1)%path.length
     const head=path[first]
     head.x=b.x;head.z=b.z;head.y=y-.069;head.t=t
-    head.nx=b.vz/speed;head.nz=-b.vx/speed
+    head.nx=vz/speed;head.nz=-vx/speed
     if(n<path.length) n++
     while(n>1 && t-path[(first+n-1)%path.length].t>.182) n--
     if(n===1) {trail.visible=false;return}

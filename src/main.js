@@ -467,7 +467,7 @@ function stop() {
 addEventListener('blur',stop)
 document.addEventListener('visibilitychange',()=>document.hidden?stop():listen())
 function command(key,pad=0) {
-  const confirm=['Enter','PadStart','PadA'].includes(key)
+  const confirm=['Enter','NumpadEnter','PadStart','PadA'].includes(key)
   const back=key==='Escape' || key==='PadB'
   if(menu) {
     if(confirm && menu==='results') start()
@@ -542,7 +542,7 @@ function play(dt,pads) {
 function frame(now) {
   const dt=Math.max(0,Math.min((now-last)/1000,.084))
   last=now
-  const pads=!document.hidden && pollPads(command,config.humans)
+  const pads=!document.hidden && pollPads(command,config.humans,menu)
   if(pads && !menu) {
     if(screen==='play') play(dt,pads)
     else {

@@ -264,19 +264,18 @@ function flight(g,b,p,dt) {
       bounce(g,b)
     }
   }
+  const entryX=b.x,entryZ=b.z
+  let inWall=b.power.drill && inside(b.x,b.z,g.blocks,r*.51)
+  if(!inWall) pads(g,b,true)
+  const warped=b.x!==entryX || b.z!==entryZ
   if(b.power.drill) {
-    let inWall=inside(b.x,b.z,g.blocks,r*.51)
-    if(!inWall) {
-      const entryX=b.x,entryZ=b.z
-      pads(g,b,true)
-      // A portal can deposit the blade inside a moving barrel.
-      if(b.x!==entryX || b.z!==entryZ) inWall=inside(b.x,b.z,g.blocks,r*.51)
-    }
+    // A portal can deposit the blade inside a moving barrel.
+    if(warped) inWall=inside(b.x,b.z,g.blocks,r*.51)
     if(inWall!==b.drilling) {
       b.drilling=inWall
       if(inWall) g.emit('drill',b)
     }
-  } else pads(g,b,true)
+  }
   if(b.phase==='out') {
     if(b.power.drill) {
       if(Math.abs(b.x)>W-r || Math.abs(b.z)>D-r) release(b)
@@ -284,8 +283,12 @@ function flight(g,b,p,dt) {
     // Keep the actual portal exit instead of pulling the shot back through walls.
     if(control && b.phase==='out' && !inRange(b,p)) release(b)
   }
+  // Both trails follow the actual step, excluding the jump between portals.
+  const dx=(warped?entryX:b.x)-x,dz=(warped?entryZ:b.z)-z
+  b.motionX=dx/dt
+  b.motionZ=dz/dt
   if((b.power.fire || b.power.ice) && !b.power.blast && flying(g,b) && dist2(b,shooter)>1.36**2) {
-    b.mark-=Math.hypot(b.vx,b.vz)*dt
+    b.mark-=Math.hypot(dx,dz)
     if(b.mark<=0) {
       g.patch(b.x,b.z,b.power.fire?'fire':'ice',b.owner)
       b.mark=.47

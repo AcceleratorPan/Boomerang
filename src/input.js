@@ -58,7 +58,7 @@ export function controls(canvas,command) {
 }
 const actions=[['KeyA','KeyD','KeyW','KeyS','KeyJ','KeyK','KeyL'],
                ['ArrowLeft','ArrowRight','ArrowUp','ArrowDown','Comma','Period','Slash']]
-export function pollPads(command,humans) {
+export function pollPads(command,humans,inMenu) {
   const slots=navigator.getGamepads?.()||[]
   const pads=slots.filter(pad=>pad?.mapping==='standard')
   previousPads.length=slots.length
@@ -71,12 +71,15 @@ export function pollPads(command,humans) {
     }
     const {buttons}=pad, last=previousPads[slot]??=[]
     const newPress=j=>buttons[j]?.pressed && !last[j]
+    // A B press that closes a menu belongs to that menu until released.
+    if(newPress(1)) last.menuB=!!inMenu
+    const hold=buttons[7]?.pressed || (buttons[1]?.pressed && !last.menuB)
     const player=humans===2 && pads.length===1?1:i
     // Queue taps before menu commands so resume can consume its own button.
     if(player<humans) {
       const keys=actions[player]
       const action=(a,b)=>(buttons[a]?.pressed || buttons[b]?.pressed) && !last[a] && !last[b]
-      if(action(1,7)) tapped.add(keys[4])
+      if(hold && !last.hold) tapped.add(keys[4])
       if(action(2,5)) tapped.add(keys[5])
       if(action(0,4)) tapped.add(keys[6])
     }
@@ -86,7 +89,9 @@ export function pollPads(command,humans) {
     if(newPress(14)) (directions??=[]).push(['PadLeft',player])
     if(newPress(15)) (directions??=[]).push(['PadRight',player])
     for(let j=0;j<buttons.length;j++) last[j]=buttons[j].pressed
-    i++
+    last.hold=hold
+    last.axes=pad.axes
+    pads[i++]=last
   }
   if(directions) for(const direction of directions) command(...direction)
   if(menu) command(...menu)
@@ -119,7 +124,7 @@ export function input(match,stage,pads) {
     if(!p.alive) continue
     const [left,right,up,bottom,attack,cut,dash]=actions[i]
     let x=+down.has(right)-down.has(left), z=+down.has(bottom)-down.has(up)
-    let aim=null, steer=null, hold=down.has(attack)
+    let aim=null, steer=null, hold=down.has(attack) || (!i && pointers.size>0)
     if(!i && mouse) {
       const [mx,mz]=stage.target(mouse)
       aim=aimAt(p,mx-p.x,mz-p.z)
@@ -133,14 +138,14 @@ export function input(match,stage,pads) {
       const [lx,lz,rx,rz]=pad.axes
       if(lx*lx+lz*lz>.23**2) {x=lx;z=lz}
       if(rx*rx+rz*rz>.25**2) aim=direction(rx,rz)
-      if(pad.buttons[1]?.pressed || pad.buttons[7]?.pressed) {
+      if(pad.hold) {
         hold=true
         steer=direction(rx,rz)
       }
     }
     if(!aim) aim=assisted(p,match.actors,x,z)
     if(hold && !steer) steer=direction(x,z)
-    result[i]={x,z,aim,steer,hold:hold || (!i && pointers.size>0),
+    result[i]={x,z,aim,steer,hold,
       throw:tapped.has(attack),cut:tapped.has(cut),dash:tapped.has(dash)||(!i && tapped.has('Space'))}
   }
   clearTaps()

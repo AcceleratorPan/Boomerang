@@ -835,6 +835,28 @@ test('Mind shots can slide along the radius and steer back, with or against the 
     assert.ok(blade.guided && distance()<MIND_RADIUS-1)
   }
 })
+test('The wind keeps a drifting mind blade’s trail and ground marks moving',()=>{
+  for(const type of ['fire','ice']) {
+    const g=onIsland('wind'),[a]=g.players
+    Object.assign(a,{x:-11,z:-4})
+    g.collect(a,'mind')
+    g.collect(a,type)
+    for(let i=1;i<=80;i++) g.step(dt,[{x:0,z:0,aim:[1,0],hold:true,throw:i===1}])
+    const [b]=g.rings,last=[...g.patches].at(-1)
+    assert.ok(b.vx<.01 && b.motionX>8.9)
+    assert.ok(last.type===type && b.x-last.x<.47)
+  }
+})
+test('A portal jump does not add distance to a blade’s trail',()=>{
+  const g=duel(),[a]=g.players,[entry]=g.arena.portals
+  Object.assign(a,{x:entry.x-3,z:entry.z})
+  g.collect(a,'fire')
+  shoot(g,a)
+  advance(g,11)
+  assert.ok(g.rings[0].crossed && g.patches.size===1)
+  advance(g,2)
+  assert.equal(g.patches.size,2)
+})
 test('Portals end out-of-range control without relocating the exit, unguided shots still pass through',()=>{
   for(const type of ['mind','blast','tap']) {
     const g=duel(),a=g.players[0],exit=g.arena.portals[1]
