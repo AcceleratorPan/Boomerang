@@ -49,7 +49,7 @@ export function shoot(g,p) {
   // A stolen blade spends one existing piece of the original volley, even after a split.
   const loan=p.borrowed,power=loan?{}:{...p.power},v=speed(p)
   const b={id:loan?loan.id:p.id,owner:p.id,borrower:loan?p:null,x:p.x,z:p.z,vx:p.ax*v,vz:p.az*v,
-    age:0,flight:0,spin:p.side,phase:'out',bounces:0,guided:false,
+    age:0,launchAge:0,flight:0,spin:p.side,phase:'out',bounces:0,guided:false,
     radius:power.giant?.62:.34,volley:loan?loan.volley:{left:1},power,mark:0}
   if(loan) p.borrowed=null
   else p.thrown++
@@ -332,6 +332,7 @@ function resolveContact(g,b,p,guard,parry) {
   if(parry) {
     b.owner=p.id
     b.phase='out'
+    b.launchAge=b.age
     b.flight=b.bounces=0
     b.returnedViaPortal=false
     if(guard) {
@@ -360,7 +361,8 @@ function contact(g,b) {
   const home=g.players[b.id]
   if(b.phase==='ground') return pickup(g,b)
   if(b.phase==='fall') return
-  if(!b.power.blast && b.age>.12 && b.owner===b.id && !b.guided && dist2(home,b)<.82**2) return recover(g,b)
+  const catchAge=b.phase==='out'?b.age-b.launchAge:b.age
+  if(!b.power.blast && catchAge>.12 && b.owner===b.id && !b.guided && dist2(home,b)<.82**2) return recover(g,b)
   if(!flying(g,b)) return
   const parry2=(b.radius+1.23)**2,hit2=(b.radius+R)**2
   let contacts

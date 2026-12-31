@@ -100,6 +100,19 @@ test('One swing can parry each blade once, even between two simultaneous swings'
     assert.deepEqual(owners,split?[1,1,1,1,1]:[1,0])
   }
 })
+test('A thrower can send their own blade back out with a swing or moon seal before catching it',()=>{
+  for(const [island,x,z,bx] of [[0,0,0,4.5],[10,-3.8,7.7,1.02]]) {
+    const g=new Match({island,humans:2,picks:[0,1],pool:[]}),[a,b]=g.players
+    Object.assign(a,{x,z})
+    Object.assign(b,{x:bx,z})
+    if(island===0) g.collect(a,'extra')
+    for(let i=1;i<=41;i++) g.step(dt,[
+      {x:1,z:0,steer:[1,0],throw:i===1,cut:island===0 && i===26},
+      {x:0,z:0,cut:i===15}
+    ])
+    assert.equal(b.hp,HEALTH-1)
+  }
+})
 test('Even an early third bounce lets the original thrower recall a deflected blade after the pickup window',()=>{
   const g=duel(),[a,b]=g.players
   shoot(g,a)
