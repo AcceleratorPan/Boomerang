@@ -1001,6 +1001,23 @@ test('A fighter crossing a portal releases a distant guided shot without pulling
   g.step(dt,[guide])
   assert.ok(a.tile===exit && !a.guiding && !b.guided && b.phase==='fast' && b.x<entry.x)
 })
+test('Warping to the first split blade keeps only the blades still in range under control',()=>{
+  for(const distant of [false,true]) {
+    const g=duel(),[a,b]=g.players
+    b.z=10
+    for(const name of ['mind','split','warp']) g.collect(a,name)
+    for(let i=1;i<=40;i++) g.step(dt,[{...steerRight,x:1,throw:i===1}])
+    const [first,...rest]=g.rings
+    const far=distant && rest.pop()
+    if(far) far.x=a.x-10
+    g.step(dt,[{...steerRight,x:1,dash:true}])
+    assert.ok(first.gone && a.guiding && g.rings.length===4)
+    assert.ok(rest.every(r=>r.guided && r.phase==='out'))
+    if(far) assert.ok(!far.guided && far.phase==='fast' && a.x-far.x>MIND_RADIUS)
+    advance(g,1)
+    assert.ok(!a.guiding && rest.every(r=>!r.guided && r.phase==='fast'))
+  }
+})
 test('Mind keeps a spread fan and releasing a guided explosive preserves the original fuse',()=>{
   const g=duel(),[a,b]=g.players
   b.z=11

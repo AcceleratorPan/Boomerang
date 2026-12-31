@@ -86,7 +86,7 @@ export function teleport(g,p) {
   if(portal) p.tile=portal
   p.vx=p.vz=0
   p.grace=Math.max(p.grace,.168)
-  p.guiding=false
+  if(p.guiding) p.portalTime=g.time
   recover(g,b)
   g.moveEffects.push(()=>{
     for(const q of g.actors) {
