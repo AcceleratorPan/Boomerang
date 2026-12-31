@@ -1,5 +1,5 @@
 import {W,D,R,PORTAL_RADIUS,Grid,Walls,BELL,SLAB,dist,dist2,clamp,inside,landingDistance,collide,clearPath,detour,wet,pools,islands,corners,triangle} from './arena.js'
-import {pads,travel,land,cutProps,stepProps,ventPhase,BLAST,crossesGrid,slabOpen} from './terrain.js'
+import {pads,travel,land,cutProps,stepProps,douse,ventPhase,BLAST,crossesGrid,slabOpen} from './terrain.js'
 import {blastRadius,headingTo,hands,shoot,teleport,moveBlades,firstBlade,mindBlade,canTeleport,warpHits,canTake,locked,checkLoan,flying} from './projectiles.js'
 import {types} from './powers.js'
 
@@ -76,6 +76,7 @@ export class Match {
     this.winner=undefined
     this.rings=[]
     this.moveEffects=[]
+    this.splashes=[]
     this.recentClashes=[]
     const count=this.counts[this.map], spawns=count===3?triangle:corners
     // Each map can have a different bot count, so rotate starts separately by player count.
@@ -510,6 +511,7 @@ export class Match {
       if(f.until>this.time) break
       this.removePatch(f)
     }
+    this.deferDousing=true
     stepProps(this,dt)
     for(const p of this.players) if(p.borrowed) checkLoan(this,p)
     // A timer expiring on this tick can retain a tiny positive rounding error.
@@ -529,6 +531,12 @@ export class Match {
     this.resolveMoveEffects()
     for(const p of this.actors) if(p.alive && p.frozen<=0) this.closeCombat(p)
     if(this.rings.length) moveBlades(this,dt)
+    // A splash also extinguishes fires and fuses started by later hits on this tick.
+    this.deferDousing=false
+    if(this.splashes.length) {
+      for(const b of this.splashes) douse(this,b)
+      this.splashes.length=0
+    }
     let left=0, last=-1
     for(const p of this.players) {
       if(p.borrowed) checkLoan(this,p)

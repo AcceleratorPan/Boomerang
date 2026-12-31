@@ -1204,6 +1204,19 @@ test('Explosive barrels warn, damage once, then ignite their neighbors',()=>{
   assert.ok(g.blocks.all.every(b=>b.open))
   assert.equal(b.hp,HEALTH-1)
 })
+test('Barrel blasts and chained soda respect a new dash and expired protection',()=>{
+  for(const timer of ['dash','grace']) {
+    const g=duel(),[a,b]=g.players
+    g.blocks=new Walls([[-1,0,1,1,PEPPER],[-1,2,1,1,SODA]])
+    g.blocks.barrels[0].fuse=dt
+    b[timer]=dt
+    g.step(dt,[{x:1,z:0,dash:true}])
+    assert.ok(g.blocks.all.every(block=>block.open))
+    assert.ok(a.dash>0 && !a.stun && a.hp===HEALTH)
+    assert.equal(b.hp,HEALTH-1)
+    assert.ok(b.vz<0)
+  }
+})
 test('A cut sends a barrel sliding, an empty hand can bat it back without extending the fuse',()=>{
   const g=duel(),[a,b]=g.players
   g.blocks=new Walls([[-2,0,1.38,1.38,PEPPER]])
@@ -1277,16 +1290,34 @@ test('Soda douses nearby fuses lit by the same blast regardless of map order',()
   }
 })
 test('Simultaneous hits douse a newly lit barrel in either player order',()=>{
-  for(const action of ['cut','throw']) for(const id of [0,1]) {
+  for(const red of ['cut','throw']) for(const blue of ['cut','throw']) for(const id of [0,1]) {
     const g=onIsland('surf'),events=[]
     Object.assign(g.players[id],{x:2.5,z:3.1})
     Object.assign(g.players[1-id],{x:3.65,z:7.25})
     g.emit=name=>events.push(name)
-    const input={x:0,z:0,aim:[1,0],[action]:true}
-    g.step(dt,[input,input])
-    if(action==='throw') advance(g,6)
+    for(const action of ['throw','cut']) {
+      const input={x:0,z:0,aim:[1,0],[action]:true}
+      g.step(dt,{[id]:red===action?input:undefined,[1-id]:blue===action?input:undefined})
+      if(action==='throw') advance(g,5)
+    }
     assert.deepEqual(events.filter(n=>n==='fuse' || n==='splash'),['fuse','splash'])
     assert.ok(g.blocks.barrels.every(b=>!b.fuse && !b.vx && !b.vz))
+  }
+})
+test('Simultaneous blasts leave no lit fuse or fire inside the splash in either order',()=>{
+  for(const id of [0,1]) {
+    const g=onIsland('surf'),a=g.players[id]
+    const soda=g.blocks.all.find(b=>b.type===SODA && b.x>0)
+    Object.assign(a,{x:-.25,z:3.1})
+    Object.assign(g.players[1-id],{x:.9,z:7.25})
+    for(const p of g.players) {g.collect(p,'mind');g.collect(p,'blast')}
+    g.collect(a,'fire')
+    for(let i=0;i<111;i++) {
+      const input={x:0,z:0,aim:[1,0],steer:[1,0],throw:i===0,hold:i<20}
+      g.step(dt,[input,input])
+    }
+    assert.ok(soda.open && g.blocks.barrels.every(b=>!b.fuse))
+    assert.ok(g.patches.size>0 && [...g.patches].every(f=>Math.hypot(f.x-soda.x,f.z-soda.z)>=SPLASH))
   }
 })
 test('A giant swing bats a barrel before the same swing douses it regardless of map order',()=>{

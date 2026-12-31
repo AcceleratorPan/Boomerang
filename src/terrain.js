@@ -43,6 +43,13 @@ function push(g,x,z,radius,force,source) {
   }
 }
 
+export function douse(g,b) {
+  g.emit('splash',b)
+  for(const f of g.patches) if(f.type==='fire' && dist2(f,b)<SPLASH**2) g.removePatch(f)
+  for(const barrel of g.blocks.barrels) if(barrel.fuse && dist2(barrel,b)<SPLASH**2) {
+    barrel.fuse=barrel.vx=barrel.vz=0
+  }
+}
 export function strike(g,b,owner,chain=false) {
   if(!b || b.open || !b.type || b.type===GATE || b.type===SLAB) return
   if(b.type===BELL) {
@@ -60,12 +67,9 @@ export function strike(g,b,owner,chain=false) {
   } else {
     g.blocks.setOpen(b)
     if(b.type===BOX) return g.emit('wood',b)
-    g.emit('splash',b)
-    for(const f of g.patches) if(f.type==='fire' && dist2(f,b)<SPLASH**2) g.removePatch(f)
+    if(g.deferDousing) g.splashes.push(b)
+    else douse(g,b)
     for(const p of g.actors) if(dist2(p,b)<SPLASH**2) p.burned=0
-    for(const barrel of g.blocks.barrels) if(barrel.fuse && dist2(barrel,b)<SPLASH**2) {
-      barrel.fuse=barrel.vx=barrel.vz=0
-    }
     push(g,b.x,b.z,SPLASH,22)
   }
 }
@@ -144,13 +148,15 @@ export function stepProps(g,dt) {
     g.blocks.setOpen(b)
     b.fuse=0
     g.emit('blast',b)
-    for(const p of g.actors) {
-      const d=dist(p,b)
-      if(d<BLAST && clearPath(b,p.x,p.z,g.blocks,0,null,true)) {
-        g.hit(p,b.owner,(p.x-b.x)/(d||1),(p.z-b.z)/(d||1))
+    g.moveEffects.push(()=>{
+      for(const p of g.actors) {
+        const d=dist(p,b)
+        if(d<BLAST && clearPath(b,p.x,p.z,g.blocks,0,null,true)) {
+          g.hit(p,b.owner,(p.x-b.x)/(d||1),(p.z-b.z)/(d||1))
+        }
       }
-    }
-    blastProps(g,b,BLAST,b.owner)
+      blastProps(g,b,BLAST,b.owner)
+    })
   }
 }
 export function cutProps(g,p,reach) {
