@@ -1,12 +1,12 @@
 import {headingTo,mindBlade} from './projectiles.js'
 const down=new Set(), tapped=new Set(), pointers=new Map()
-let mouse=null
+let mouse=null, hover=null
 const previousPads=[]
 export function clearTaps() {
   tapped.clear()
 }
 export function clearInput() {
-  mouse=null
+  mouse=hover=null
   down.clear()
   pointers.clear()
   clearTaps()
@@ -35,7 +35,10 @@ export function controls(canvas,command) {
     const aiming=pointers.get(id)===mouse
     if(pointers.delete(id) && aiming && pointers.size) mouse=pointers.values().next().value
   }
-  canvas.addEventListener('pointermove',e=>{if(!secondaryTouch(e)) point(e,pointerKey(e))})
+  canvas.addEventListener('pointermove',e=>{
+    if(!secondaryTouch(e)) point(e,pointerKey(e))
+    if(e.pointerType==='mouse' && !pointers.size) hover=mouse
+  })
   const press=(e,id)=>{
     point(e,id,e.button===0)
     if(e.button===0 || e.button===2) tapped.add(e.button===0?'KeyJ':'KeyK')
@@ -79,7 +82,10 @@ export function pollPads(command,humans,inMenu) {
     if(player<humans) {
       const keys=actions[player]
       const action=(a,b)=>(buttons[a]?.pressed || buttons[b]?.pressed) && !last[a] && !last[b]
-      if(hold && !last.hold) tapped.add(keys[4])
+      if(hold && !last.hold) {
+        if(!player && !pointers.size && !down.has(keys[4])) mouse=null
+        tapped.add(keys[4])
+      }
       if(action(2,5)) tapped.add(keys[5])
       if(action(0,4)) tapped.add(keys[6])
     }
@@ -123,28 +129,29 @@ export function input(match,stage,pads) {
     const p=match.players[i]
     if(!p.alive) continue
     const [left,right,up,bottom,attack,cut,dash]=actions[i]
+    const pad=pads[match.humans===2 && pads.length===1?i-1:i]
+    const keyHold=down.has(attack)
+    const hold=keyHold || (!i && pointers.size>0) || !!pad?.hold
     let x=+down.has(right)-down.has(left), z=+down.has(bottom)-down.has(up)
-    let aim=null, steer=null, hold=down.has(attack) || (!i && pointers.size>0)
+    let aim=null, steer=null
     const cursor=!i && (mouse || (pointers.size && !x && !z &&
       (pointers.get('mouse') || pointers.values().next().value)))
     if(cursor) {
       const [mx,mz]=stage.target(cursor)
       aim=aimAt(p,mx-p.x,mz-p.z)
-      if(pointers.size || (hold && !x && !z)) {
+      if(hold && (pointers.size || (!x && !z && (keyHold || cursor===hover)))) {
         const blade=mindBlade(match,p) || match.rings.find(b=>b.phase==='out' && b.owner===p.id && (b.id===p.id || b.borrower===p))
         if(blade) steer=direction(mx-blade.x,mz-blade.z)
       }
     }
-    const pad=pads[match.humans===2 && pads.length===1?i-1:i]
     if(pad) {
       const [lx,lz,rx,rz]=pad.axes
-      if(lx*lx+lz*lz>.23**2) {x=lx;z=lz}
+      if(lx*lx+lz*lz>.23**2) {x=lx;z=lz;steer=null}
       const stick=rx*rx+rz*rz>.25**2?direction(rx,rz):null
-      if(pad.hold) hold=true
       if(stick) {
         aim=stick
         if(hold) steer=stick
-      } else if(pad.hold && (x || z || !pointers.size)) steer=null
+      }
     }
     if(!aim) aim=assisted(p,match.actors,x,z)
     if(hold && !steer) steer=direction(x,z)
