@@ -121,6 +121,78 @@ test('Remote movement starts before the next draw, without advancing twice or du
   assert.equal(right.confirmed,3)
 })
 
+test('A remote edge two ticks ahead borrows exactly two ticks',()=>{
+  let packet
+  const a=new Rollback(new Match(setup),0,9,p=>{packet=p})
+  const b=new Rollback(new Match(setup),1,9,()=>{})
+  a.step(STEP,()=>idle)
+  a.step(STEP,()=>({...idle,x:1}))
+  assert.ok(b.receive(packet,()=>idle))
+  assert.equal(b.confirmed,2)
+  b.press(()=>({...idle,flags:1}),true)
+  b.step(2*STEP,()=>idle)
+  assert.equal(b.frame,2)
+  assert.equal(b.game.rings.length,0)
+  assert.equal(b.game.players[0].x,a.game.players[0].x)
+})
+
+test('A mid-refresh update counts earned time once and samples a held tap once',()=>{
+  const game=new Match(setup)
+  const link=new Rollback(game,1,9,()=>{})
+  const packet=new Uint32Array([9,3,0,0,0,0,0,...pack({...idle,x:1})])
+  let reads=0
+  assert.ok(link.receive(packet,()=>{reads++;return {...idle,flags:1}},STEP))
+  assert.equal(link.confirmed,3)
+  assert.equal(reads,1)
+  assert.equal(link.local[2].bits,0)
+  assert.equal(link.local[3].bits,0)
+  link.step(3*STEP,()=>idle)
+  assert.equal(link.frame,3)
+  assert.equal(game.rings.length,1)
+})
+
+test('Rollback reuses independent intact grids but restores a predicted wall change',()=>{
+  const game=new Match({...setup,island:0})
+  const link=new Rollback(game,1,9,()=>{})
+  const {blocks,field}=game
+  const correct=(n,x)=>{
+    link.step(STEP,()=>idle)
+    link.receive(new Uint32Array([9,n,n,...pack({...idle,x})]),()=>idle)
+  }
+  correct(1,1)
+  assert.equal(game.blocks,blocks)
+  assert.equal(game.field,field)
+  assert.notEqual(blocks,link.truth.blocks)
+  blocks.setOpen(blocks.all[0])
+  assert.equal(link.truth.blocks.all[0].open,false)
+  correct(2,-1)
+  assert.notEqual(game.blocks,blocks)
+  assert.equal(game.blocks.all[0].open,false)
+  const b=game.blocks.all[0]
+  assert.ok(game.blocks.near(b.x,b.z).includes(b))
+})
+
+test('A rollback copy keeps portal latches, slab contacts, powers and patch indices linked',()=>{
+  const game=new Match({...setup,island:14})
+  const p=game.players[0]
+  p.tile=game.arena.portals[0]
+  p.hitSet.add(game.slabs[0])
+  game.collect(p,'ice')
+  game.patch(0,0,'ice',0)
+  const {truth}=new Rollback(game,0,9,()=>{})
+  const q=truth.players[0]
+  assert.equal(q.tile,truth.arena.portals[0])
+  assert.ok(q.hitSet.has(truth.slabs[0]))
+  assert.ok(truth.blocks.all.includes(truth.slabs[0]))
+  assert.notEqual(truth.slabs[0],game.slabs[0])
+  assert.equal(q.power,truth.roster[0].power)
+  assert.notEqual(q.power,p.power)
+  const patch=truth.field.near(0,0)[0]
+  assert.ok(truth.patches.has(patch))
+  truth.removePatch(patch)
+  assert.equal(game.patches.size,1)
+})
+
 test('Seven rounds wait for the final reliable input and ignore late packets from the previous map',()=>{
   const games=[new Match(setup),new Match(setup)]
   const wire=[]

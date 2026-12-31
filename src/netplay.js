@@ -1,23 +1,51 @@
-import {Grid,Walls} from './arena.js'
 import {TAPS,pack,unpack,intent,immediateInput} from './input.js'
 
 export const STEP=1/120
 const PREDICT=24, UNACKED=56, SLOTS=64
 const instant=new Set(['throw','recall','cut','push','dash','warp'])
 
-// Clone the whole graph together: tiles, loans, split volleys and collision sets
-// contain shared references. Only the two spatial indices need their methods back.
-function restore(game,source) {
-  const {emit,...state}=source
-  Object.assign(game,structuredClone(state))
-  Object.setPrototypeOf(game.blocks,Walls.prototype)
-  Object.setPrototypeOf(game.field,Grid.prototype)
+// Each world has its own wall grid. A fuse marks a barrel that may have
+// moved, even after water put it out. Swings and slabs can reference walls.
+function sameWalls(game,source) {
+  if(!game.blocks || source.slabs || source.actors.some(p=>p.hitSet.size)) return false
+  return source.blocks.all.every((b,i)=>{
+    const other=game.blocks.all[i]
+    return b.open===other.open && b.fuse===undefined && other.fuse===undefined
+  })
 }
-function simulate(game,side,local,bits,point) {
+// Match state contains plain records, sparse grid cells, contact sets and a
+// typed walkability cache. Preserve aliases between players, loans and volleys.
+function copy(value,seen) {
+  if(value===null || typeof value!=='object') return value
+  const previous=seen.get(value)
+  if(previous) return previous
+  if(ArrayBuffer.isView(value)) return value.slice()
+  if(value instanceof Set) {
+    const result=new Set()
+    seen.set(value,result)
+    for(const item of value) result.add(copy(item,seen))
+    return result
+  }
+  const result=Array.isArray(value)?new Array(value.length):Object.create(Object.getPrototypeOf(value))
+  seen.set(value,result)
+  for(const key of Object.keys(value)) result[key]=copy(value[key],seen)
+  return result
+}
+function restore(game,source) {
+  const seen=new Map()
+  // Tiles are immutable, and a portal latch compares them by identity.
+  seen.set(source.arena,source.arena)
+  for(const pad of source.arena.pads) seen.set(pad,pad)
+  for(const gate of source.arena.portals) seen.set(gate,gate)
+  if(sameWalls(game,source)) seen.set(source.blocks,game.blocks)
+  if(game.field && !game.patches.size && !source.patches.size) seen.set(source.field,game.field)
+  for(const key of Object.keys(source)) if(key!=='emit') game[key]=copy(source[key],seen)
+}
+function inputsFor(game,side,local,bits,point) {
   const inputs=[]
   inputs[side]=intent(game,side,unpack(local.bits,local.point))
   inputs[1-side]=intent(game,1-side,unpack(bits,point))
-  game.step(STEP,inputs)
+  return inputs
 }
 
 export class Rollback {
@@ -27,7 +55,8 @@ export class Rollback {
     this.epoch=epoch
     this.send=send
     this.frame=this.received=this.acked=this.confirmed=0
-    this.sent=this.changed=this.bank=0
+    this.sent=this.changed=this.effect=this.pending=this.bank=0
+    this.interval=4
     this.local=Array.from({length:SLOTS},()=>({bits:0,point:0}))
     this.peer=Array.from({length:SLOTS},()=>({bits:0,point:0}))
     this.truth=Object.create(Object.getPrototypeOf(game))
@@ -36,7 +65,11 @@ export class Rollback {
     // irreversible effects only once, even when several ticks must be replayed.
     this.emit=game.emit
     game.emit=(name,p,data)=>{
-      if(this.replaying || p.id!==side || !instant.has(name)) return
+      if(p.id!==side || !instant.has(name)) {
+        this.effect=this.replaying || this.frame
+        return
+      }
+      if(this.replaying) return
       this.local[this.frame%SLOTS].echo=name
       this.emit(name,p,data)
     }
@@ -48,7 +81,7 @@ export class Rollback {
   get blocked() {
     return this.frame-this.received>=PREDICT || this.frame-this.acked>=UNACKED
   }
-  receive(words,read) {
+  receive(words,read,elapsed=0) {
     const [epoch,last,ack]=words
     const count=(words.length-3)/2
     if(epoch!==this.epoch || !Number.isInteger(count) || count<0 || count>UNACKED ||
@@ -70,10 +103,16 @@ export class Rollback {
     }
     this.received=last
     if(!read || !edge || this.truth.winner!==undefined) return
-    // An input can arrive just before its local tick. Use the same bounded
-    // credit as a local press, and settle late inputs without waiting for rAF.
-    if(edge>this.frame) this.press(read,false)
-    if(edge>this.frame) return
+    if(edge>this.frame) {
+      // Include time earned since the last refresh. Borrow at most the same
+      // two ticks as a local move followed by a throw, or wait for the draw.
+      if((edge-this.frame-2)*STEP>this.bank+elapsed || edge-this.acked>UNACKED) return
+      const cmd=pack(read())
+      while(this.frame<edge) {
+        this.advance(cmd,this.frame+1===edge)
+        cmd[0]&=~TAPS
+      }
+    }
     this.settle()
     return true
   }
@@ -81,9 +120,11 @@ export class Rollback {
     const local=this.local[n%SLOTS],remote=this.peer[Math.min(n,this.received)%SLOTS]
     local.guess=n<=this.received?remote.bits:remote.bits&~TAPS
     local.target=remote.point
-    simulate(this.game,this.side,local,local.guess,local.target)
+    local.inputs=inputsFor(this.game,this.side,local,local.guess,local.target)
+    this.game.step(STEP,local.inputs)
   }
   advance([bits,point],immediate=false) {
+    this.bank-=STEP
     const prev=this.local[this.frame%SLOTS]
     const cmd=this.local[++this.frame%SLOTS]
     cmd.bits=bits
@@ -101,7 +142,8 @@ export class Rollback {
     while(this.confirmed<Math.min(this.frame,this.received)) {
       const idx=++this.confirmed%SLOTS,local=this.local[idx],remote=this.peer[idx]
       dirty ||= local.guess!==remote.bits || local.target!==remote.point
-      simulate(this.truth,this.side,local,remote.bits,remote.point)
+      // Reuse aim and steering until a mismatch changes the world they used.
+      this.truth.step(STEP,dirty?inputsFor(this.truth,this.side,local,remote.bits,remote.point):local.inputs)
       if(this.truth.winner!==undefined) {
         Object.assign(this.game,this.truth,{emit:this.emit})
         this.flush(true)
@@ -110,16 +152,17 @@ export class Rollback {
     }
     if(dirty) {
       restore(this.game,this.truth)
-      this.replaying=true
-      for(let n=this.confirmed+1;n<=this.frame;n++) this.predict(n)
-      this.replaying=false
+      for(let n=this.confirmed+1;n<=this.frame;n++) {
+        this.replaying=n
+        this.predict(n)
+      }
+      this.replaying=0
     }
     return false
   }
   flush(final=false) {
-    // Any packet can repair a lost or reordered input. Acknowledged steady
-    // controls need only the three-word header, at 30 Hz rather than 120 Hz.
-    if(!final && this.sent>=this.changed && this.frame-this.sent<4 &&
+    // Never postpone a changed input or a predicted hit, pickup or round end.
+    if(!final && this.sent>=this.changed && this.sent>=this.effect && this.frame-this.sent<this.interval &&
       (!this.blocked || (this.frame===this.sent && performance.now()-this.lastSent<32))) return
     const count=this.changed>this.acked?this.frame-this.acked:0
     const packet=new Uint32Array(3+2*count)
@@ -131,7 +174,15 @@ export class Rollback {
       packet[3+2*i]=cmd.bits
       packet[4+2*i]=cmd.point
     }
-    this.send(packet,final || this.blocked,(this.frame-this.acked)*STEP*1000)
+    // Measure loss from a packet that actually went out, not from unsent
+    // ticks or an older ACK on the relay while switching back to direct.
+    if(this.acked>=this.pending) this.pending=this.frame
+    const relay=this.send(packet,final || this.blocked,(this.frame-this.pending)*STEP*1000,this.changed)
+    if(relay) this.pending=0
+    // Reserve one-way transit plus 50 ms of jitter inside the prediction
+    // window. On an unordered path, keep repairing losses every four ticks.
+    const transit=Math.ceil((relay?.ms??Infinity)/(2000*STEP))
+    this.interval=Math.max(4,PREDICT-6-transit)
     this.sent=this.frame
     this.lastSent=performance.now()
   }
@@ -139,8 +190,8 @@ export class Rollback {
   // ticks to the next draw so rapid input cannot speed up the simulation.
   press(read,action) {
     if(this.truth.winner!==undefined || this.blocked || this.bank<(action?-STEP:0)) return
-    this.bank-=STEP
     this.advance(pack(read()),true)
+    return true
   }
   step(elapsed,read) {
     if(this.settle()) return true
@@ -152,7 +203,6 @@ export class Rollback {
       while(this.bank>=STEP && !this.blocked) {
         this.advance(cmd)
         cmd[0]&=~TAPS
-        this.bank-=STEP
       }
       if(this.settle()) return true
     }

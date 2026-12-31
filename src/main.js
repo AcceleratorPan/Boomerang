@@ -658,19 +658,25 @@ function command(key,pad=0) {
   } else if(key==='Escape'||key==='KeyP'||key==='PadStart') pause()
 }
 const readLocal=()=>sample(stage,latestPads,1)[0]
+function drawInput() {
+  drawnAt=-1
+  if(earlyFrame) return
+  earlyFrame=true
+  // The input already ran its tick. Paint it now and credit elapsed time
+  // to the regular step without sampling the devices or simulating twice.
+  const dt=elapsed(performance.now())
+  sync.bank+=dt
+  drawBattle(dt)
+  drawnAt=game.time
+  updateMarkers()
+  showControls()
+}
 function receiveInput(packet) {
   const active=phase==='fight' && !menu && !document.hidden
-  if(!sync?.receive(packet,active?readLocal:null)) return
-  drawnAt=-1
-  // Submit a discrete correction ahead of the next refresh. Coalesce bursts
-  // and charge this time to the same clock as the regular frame.
-  const now=performance.now()
-  if(earlyFrame || now-last<1) return
-  earlyFrame=true
-  play(elapsed(now),latestPads)
+  if(sync?.receive(packet,active?readLocal:null,sinceLast(performance.now()))) drawInput()
 }
 controls($('stage'),command,modal,action=>{
-  if(sync && phase==='fight' && !menu && !document.hidden) sync.press(readLocal,action)
+  if(phase==='fight' && !menu && !document.hidden && sync?.press(readLocal,action)) drawInput()
 })
 if(!$('online').hidden && /^#room=[A-HJ-NP-Z2-9]{6}$/i.test(location.hash)) {
   const code=location.hash.slice(6).toUpperCase()
@@ -747,13 +753,19 @@ function play(dt,pads) {
       }
     }
   }
+  drawBattle(sim)
+}
+function drawBattle(sim) {
   sim+=pendingDraw
   pendingDraw=0
   clock+=sim
   stage.battle(game,clock,sim)
 }
+function sinceLast(now) {
+  return Math.max(0,Math.min((now-last)/1000,.084))
+}
 function elapsed(now) {
-  const dt=Math.max(0,Math.min((now-last)/1000,.084))
+  const dt=sinceLast(now)
   last=Math.max(now,last)
   return dt
 }

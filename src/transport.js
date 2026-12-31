@@ -101,8 +101,12 @@ export class Pair {
     p.channel.send(new Uint32Array([0,++p.seq]))
   }
   probe() {
-    // Once the direct path is healthy, probe the standby relay less often.
-    if(this.route!==this.direct || performance.now()-this.relay.sent>=1900) this.ping(this.relay)
+    // Probe both paths rapidly only while choosing between viable routes.
+    const interval=this.route===this.direct?7900:this.direct?.channel.readyState==='open'?0:1900
+    if(!this.relay.seq || performance.now()-this.relay.sent>=interval) {
+      if(interval) this.relay.samples.length=0
+      this.ping(this.relay)
+    }
     if(this.direct) this.ping(this.direct)
     this.choose()
   }
@@ -129,7 +133,7 @@ export class Pair {
       if(p===this.direct && p.samples.length===1) this.ping(p)
     }
   }
-  input(words,reliable,unconfirmedMs) {
+  input(words,reliable,unconfirmedMs,changed) {
     // ICE can still report "connected" during a one-way outage. Don't wait
     // for its timeout or exhaust the prediction window before relaying.
     if(this.route===this.direct && unconfirmedMs>this.direct.ms+90) {
@@ -141,7 +145,21 @@ export class Pair {
       route.channel.bufferedAmount<8192
     const channel=direct?route.channel:this.relay.channel
     if(!direct && channel.readyState!==WebSocket.OPEN) return
-    if(reliable || channel.bufferedAmount<8192) channel.send(words)
+    if(!reliable && channel.bufferedAmount>=8192) return
+    if(!direct) {
+      // WSS preserves order, so discard history already sent on this socket.
+      // Direct packets still carry everything since the peer's actual ACK.
+      const epoch=words[0],frame=words[1]
+      if(epoch===this.relay.epoch && !reliable) {
+        const count=changed>this.relay.frame?frame-this.relay.frame:0
+        const offset=words.length-3-2*count
+        if(offset>0) words=words.copyWithin(offset,0,3).subarray(offset)
+      }
+      this.relay.epoch=epoch
+      this.relay.frame=frame
+    }
+    channel.send(words)
+    if(route===this.relay) return route
   }
   close(reason) {
     if(this.closed) return
