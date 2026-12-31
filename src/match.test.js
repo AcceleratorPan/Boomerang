@@ -1646,6 +1646,23 @@ test('Spring flowers carry fighters over a hedge and the landing pushes neighbor
   advance(g,31)
   assert.ok(a.x>-6 && a.air<=0 && b.vx>0)
 })
+test('A burning flower jumper only touches ice and spreads fire on landing',()=>{
+  for(const landOnIce of [false,true]) {
+    const g=onIsland('bloom'),[a,b]=g.players,walk=[{x:0,z:1}]
+    Object.assign(a,{x:-11.3,z:-1.75})
+    Object.assign(b,{x:a.x,z:4.2})
+    g.patch(a.x,a.z,'fire',b.id)
+    g.patch(a.x,landOnIce?5.2:1.95,'ice',b.id)
+    g.step(dt,walk)
+    const burned=a.burned
+    for(let i=1;i<77;i++) g.step(dt,walk)
+    assert.ok(a.air>0 && a.burned>0 && a.burned<burned && !b.burned)
+    g.step(dt,walk)
+    assert.ok(!a.air && b.vz<0)
+    assert.equal(a.burned>0,!landOnIce)
+    assert.equal(b.burned>0,!landOnIce)
+  }
+})
 test('A surf pad accelerates walkers and blades, blue ice preserves momentum, vents heat blades only during eruption',()=>{
   for(const island of [0,4,5]) {
     const g=new Match({island,humans:2,picks:[0,1]})

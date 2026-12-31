@@ -197,15 +197,18 @@ export class Match {
   terrain(p,dt,vent) {
     p.onIce=!!p.sliding
     if(!vent && !this.patches.size && p.burned<=0 && p.cold<=0) return
-    let ice=false,flame
-    for(const f of this.field.near(p.x,p.z)) {
-      const dx=p.x-f.x,dz=p.z-f.z
-      if(dx*dx+dz*dz>.56) continue
-      if(f.type==='ice') {ice=p.onIce=true;break}
-      flame=f
+    let ice=false
+    if(p.air<=0) {
+      let flame
+      for(const f of this.field.near(p.x,p.z)) {
+        const dx=p.x-f.x,dz=p.z-f.z
+        if(dx*dx+dz*dz>.56) continue
+        if(f.type==='ice') {ice=p.onIce=true;break}
+        flame=f
+      }
+      if(p.onIce || (p.burned>0 && wet(p.x,p.z))) p.burned=0
+      else if(vent || flame) this.ignite(p,vent?-1:flame.owner)
     }
-    if(p.onIce || (p.burned>0 && wet(p.x,p.z))) p.burned=0
-    else if(vent || flame) this.ignite(p,vent?-1:flame.owner)
     if(p.burned>0) {
       p.burned=Math.max(0,p.burned-dt)
       if(p.burned<=0) this.hit(p,p.burnFrom,0,-1)
@@ -323,7 +326,7 @@ export class Match {
   closeCombat(p) {
     const range=p.cut>0?reach(p):p.burned>0?1.16:2*R
     for(const q of this.actors) {
-      if(!q.alive || q===p || q.source===p.id || p.source===q.id) continue
+      if(!q.alive || q.air>0 || q===p || q.source===p.id || p.source===q.id) continue
       const dx=q.x-p.x,dz=q.z-p.z,d2=dx*dx+dz*dz
       if(d2>=range*range) continue
       const d=Math.sqrt(d2)
@@ -531,7 +534,7 @@ export class Match {
     }
     // All dashes and barrel hits must take effect before strikes and splashes resolve.
     this.resolveMoveEffects()
-    for(const p of this.actors) if(p.alive && p.frozen<=0) this.closeCombat(p)
+    for(const p of this.actors) if(p.alive && p.frozen<=0 && p.air<=0) this.closeCombat(p)
     if(this.rings.length) moveBlades(this,dt)
     // A splash also extinguishes fires and fuses started by later hits on this tick.
     this.deferDousing=false
