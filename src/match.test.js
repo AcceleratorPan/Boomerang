@@ -923,6 +923,20 @@ test('Holding a mind blade against a wall or arena edge does not repeat the impa
     assert.ok(hits>0 && blade.bounces===hits)
   }
 })
+test('A guided blade hits a two-wall corner once per continuous contact',()=>{
+  const g=onIsland('dock'),[a]=g.players,s=Math.SQRT1_2,aim=[s,s]
+  Object.assign(a,{x:4.2,z:1.3})
+  g.collect(a,'mind')
+  const input={x:1,z:1,aim,steer:aim,hold:true}
+  g.step(dt,[{...input,throw:true}])
+  for(let i=1;i<120;i++) g.step(dt,[input])
+  const [blade]=g.rings,hits=blade.bounces
+  for(let i=0;i<24;i++) g.step(dt,[input])
+  assert.ok(hits>0 && blade.bounces===hits)
+  for(let i=0;i<14;i++) g.step(dt,[{...input,steer:[-s,-s]}])
+  for(let i=0;i<40 && blade.bounces===hits;i++) g.step(dt,[input])
+  assert.equal(blade.bounces,hits+1)
+})
 test('The wind keeps a drifting mind blade’s trail and ground marks moving',()=>{
   for(const type of ['fire','ice']) {
     const g=onIsland('wind'),[a]=g.players

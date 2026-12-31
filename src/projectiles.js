@@ -285,13 +285,13 @@ function flight(g,b,p,dt) {
     if(b.power.drill) {
       if(Math.abs(b.x)>W-r || Math.abs(b.z)>D-r) release(b)
     } else {
-      let wall
+      let hitWall=false
       collide(b,r,g.blocks,block=>{
         strikeOnContact(g,block,b.owner)
-        wall=block??g.arena
-        if(!b.guided || wall!==b.lastWall) bounce(g,b)
+        if(!b.guided || (!hitWall && !b.touchingWall)) bounce(g,b)
+        hitWall=true
       })
-      if(b.guided || b.lastWall) b.lastWall=wall
+      if(b.guided || b.touchingWall) b.touchingWall=hitWall
     }
     if(control && b.phase==='out' && !inRange(b,p)) {
       // Keep the rebound velocity, but never pull a blade back through a portal.
